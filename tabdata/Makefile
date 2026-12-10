@@ -28,6 +28,7 @@ TOOLS = \
   td-keepheader \
   td-lpstat \
   td-ls \
+  td-merge \
   td-nup \
   td-pivot \
   td-ps \

@@ -1,0 +1,372 @@
+#!/usr/bin/env perl
+
+=pod
+
+=head1 NAME
+
+td-merge - Merge multiple tabular data inputs by key fields, later records overwriting earlier ones.
+
+=head1 USAGE
+
+td-merge B<-k> I<FIELD> [B<-k> I<FIELD> [...]] [I<OPTIONS>] [--] I<FILE> [I<FILE> [...]]
+
+=head1 DESCRIPTION
+
+Reads each I<FILE> (a tabular data with its own header) in the given order,
+and writes one tabular data in which every key occurs only once.
+A I<FILE> named C<-> is the standard input.
+
+Records are matched by the values of their key fields, see B<-k> option.
+If a key occurs more than once, either in different inputs or repeatedly in one input,
+the later record overwrites the earlier one.
+It is done field by field, for the columns that the later record's input has,
+empty cells included (but see B<-e> option):
+columns which the later input does not have keep the value they had.
+
+The output has all the columns of all inputs:
+first the columns of the first input, then each next input's new columns in the order of appearance.
+A cell is empty if none of the matching records have that column.
+
+All the inputs must be sorted by the key fields,
+in the collation order of the current locale (see B<LC_ALL>, B<LC_COLLATE> in locale(7)),
+the same way as sort(1) and td-sort(1) do.
+The first B<-k> is the most significant.
+So run td-merge(1) in the same locale in which the inputs were sorted.
+That makes it possible to merge the inputs on the fly, without loading them into memory.
+If the inputs are not sorted, see B<-s> option, which sorts them for you in memory.
+The output is sorted the same way.
+
+If td-merge(1) finds an unsorted input, it warns (once per input) and carries on,
+but the same key may occur more than once in the output.
+See B<EXIT STATUS>.
+
+More illustratively:
+
+  old.td                       new.td
+  | ID | NAME  | QTY |         | ID | QTY | NOTE  |
+  | 1  | apple | 10  |         | 2  | 6   | hello |
+  | 2  | pear  | 5   |         | 3  | 9   | x     |
+
+  td-merge -k ID old.td new.td
+
+  | ID | NAME  | QTY | NOTE  |
+  | 1  | apple | 10  |       |
+  | 2  | pear  | 6   | hello |
+  | 3  |       | 9   | x     |
+
+=head1 OPTIONS
+
+=over 4
+
+=item -k, --key I<FIELD>
+
+Name of a key column.
+Give it more than once to make a composite key:
+records match only if all of the key fields are equal.
+Mandatory.
+Every input must have all the key columns, otherwise td-merge(1) fails.
+That goes for an empty input as well: it has no header at all.
+
+=item -e, --keep-old-on-empty
+
+A later record's empty cell does not overwrite the cell of the earlier record,
+so the earlier value is kept.
+By default an empty cell is data like any other, and overwrites.
+
+=item -s, --sort-inputs
+
+Sort each input by the key fields in memory before merging,
+so the inputs do not have to be sorted in advance.
+Records with equal keys keep their order in the input.
+An input is never reported unsorted with this option.
+
+It works on inputs of any size,
+but all the records of all the inputs are held in memory at the same time,
+so it is recommended only if they fit into the memory.
+Otherwise sort the inputs in advance by td-sort(1), and do not use this option.
+
+=back
+
+=head1 EXIT STATUS
+
+=over 4
+
+=item B<0>
+
+Success.
+
+=item B<65>
+
+Unsorted input was detected.
+The processing was completed, but the output is not reliable.
+
+=item B<other>
+
+Failure, eg. a file can not be opened or read, a key column is missing from an input, or the output can not be written.
+td-merge(1) stops at once, the output is incomplete.
+
+=back
+
+=head1 EXAMPLES
+
+Settings from three sources, the last one has the highest priority:
+
+  td-merge -k NAME defaults.td site.td local.td
+
+The same if they are not sorted yet (and fit into the memory):
+
+  td-merge -s -k NAME defaults.td site.td local.td
+
+Update a table by the output of a command, the empty cells of the new data do not erase anything:
+
+  inventory-dump | td-sort -k HOST,HOST -k DISK,DISK | td-merge -e -k HOST -k DISK current.td -
+
+=head1 CAVEATS
+
+The keys are compared as strings, in the collation order of the current locale.
+So an input sorted numerically (eg. by C<td-sort -k ID,IDn>) is reported as unsorted by default:
+10 comes after 9 numerically, but before it as a string.
+To make the two orders the same, pad the numbers to the same width with leading zeros
+before sorting and merging.
+This is how to do it by td-alter(1) for non-negative integers, up to 8 digits here:
+
+  td-alter ID='sprintf "%08d", $_' < in.td | td-sort -k ID,ID > in-sorted.td
+
+The padding is in the output too.
+Remove it by:
+
+  td-alter ID='$_ + 0'
+
+=head1 SEE ALSO
+
+td-sort(1) to sort the inputs.
+
+td-collapse(1) joins the cells of records with the same key instead of overwriting them.
+
+=head1 REFERENCES
+
+td-merge(1) is analogous to SQL MERGE (upsert).
+
+=cut
+
+
+$ExitUnsorted = 65;
+
+$OptKeepOldOnEmpty = 0;
+$OptSortInputs = 0;
+@OptKeys = ();
+%TabdataOptionDefs = (
+	'k|key=s@' => \@OptKeys,
+	'e|keep-old-on-empty!' => \$OptKeepOldOnEmpty,
+	's|sort-inputs!' => \$OptSortInputs,
+);
+
+use Encode qw/encode_utf8/;
+use IO::Handle;
+use POSIX qw/strcoll/;
+do '/usr/lib/tool/perl5/tabdata/common.pl' or die "$@";
+
+die "$0: missing --key option\n" if not @OptKeys;
+die "$0: no input given\n" if not @ARGV;
+
+for my $arg (@ARGV)
+{
+	# only the options before the first FILE are parsed, the rest stays in @ARGV
+	pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: unknown parameter: $arg") if $arg =~ /^-./;
+}
+
+
+sub read_line
+{
+	# next line of the input without the line terminator, or undef on end of file.
+	# a read error is fatal.
+
+	my $input = shift;
+	my $fh = $input->{'fh'};
+
+	$! = 0;
+	my $line = readline $fh;
+	my $errmsg = "$!";
+
+	if(not defined $line)
+	{
+		die "$0: $input->{'name'}: $errmsg\n" if $fh->error;
+		return undef;
+	}
+
+	$input->{'line'}++;
+	chomp $line;
+	return $line;
+}
+
+sub compare_cells
+{
+	my ($left, $right) = @_;
+
+	# the order in which the inputs are sorted by sort(1) and td-sort(1).
+	# not "cmp" under "use locale": that eats more and more memory (as of Perl 5.40).
+	my $result = strcoll($left, $right);
+	return $result if $result;
+
+	# different strings are different keys even if they collate equal.
+	return $left cmp $right;
+}
+
+sub compare_keys
+{
+	my ($left, $right) = @_;
+	for my $idx (0..$#$left)
+	{
+		my $result = compare_cells($left->[$idx], $right->[$idx]);
+		return $result if $result;
+	}
+	return 0;
+}
+
+sub read_record_from_file
+{
+	# next record of the input as a hash of the cells, the key cells, and the line number,
+	# or undef on end of file.
+
+	my $input = shift;
+
+	my $line = read_line($input);
+	return undef if not defined $line;
+
+	my @row = map { unescape_tabdata($_) } split $FS, $line;
+	return {
+		'row' => \@row,
+		'key' => [map { $row[$_] // '' } @{$input->{'key_idx'}}],
+		'line' => $input->{'line'},
+	};
+}
+
+sub load_sorted
+{
+	# --sort-inputs: from now on the input is served from the memory, sorted.
+
+	my $input = shift;
+	my @records;
+	while(defined(my $record = read_record_from_file($input)))
+	{
+		push @records, $record;
+	}
+
+	# records with equal keys keep their order
+	$input->{'queue'} = [sort { compare_keys($a->{'key'}, $b->{'key'}) or $a->{'line'} <=> $b->{'line'} } @records];
+}
+
+sub advance
+{
+	# put the next record of $input into $input->{'head'}.
+	# it is undef if there is no more record.
+
+	my $input = shift;
+	my $prev = $input->{'head'};
+
+	my $head = $input->{'queue'} ? shift @{$input->{'queue'}} : read_record_from_file($input);
+	$input->{'head'} = $head;
+	return if not defined $head;
+
+	if(defined $prev and compare_keys($prev->{'key'}, $head->{'key'}) > 0)
+	{
+		if(not $input->{'warned'})
+		{
+			warn "$0: $input->{'name'}: line $head->{'line'}: not sorted by the key fields\n";
+			$input->{'warned'} = 1;
+		}
+		$Unsorted = 1;
+	}
+}
+
+
+@Column = ();
+%Column = ();
+@Input = ();
+$Unsorted = 0;
+
+# read all the headers first, because the output header is needed before the first record is written.
+for my $file (@ARGV)
+{
+	my $input = {'name' => ($file eq '-' ? '(stdin)' : $file), 'line' => 0};
+
+	if($file eq '-')
+	{
+		$input->{'fh'} = \*STDIN;
+	}
+	else
+	{
+		open $input->{'fh'}, '<:utf8', encode_utf8($file) or die "$0: $file: $!\n";
+	}
+
+	# an empty input has no header, so no columns either.
+	process_header(read_line($input) // '');
+
+	for my $key (@OptKeys)
+	{
+		if(not exists $Header{$key})
+		{
+			my $cols = join ", ", @Header;
+			die "$0: $input->{'name'}: $key: no such column. known columns: $cols\n";
+		}
+	}
+
+	for my $colname (@Header)
+	{
+		if(not exists $Column{$colname})
+		{
+			push @Column, $colname;
+			$Column{$colname} = $#Column;
+		}
+	}
+
+	$input->{'out_idx'} = [map {$Column{$_}} @Header];
+	$input->{'key_idx'} = [map {$Header{$_}} @OptKeys];
+	push @Input, $input;
+}
+
+for my $input (@Input)
+{
+	load_sorted($input) if $OptSortInputs;
+	advance($input);
+}
+
+output_record(@Column);
+
+while(1)
+{
+	# the smallest key among the inputs' next records
+	my $min_key;
+	for my $input (@Input)
+	{
+		next if not defined $input->{'head'};
+		my $key = $input->{'head'}->{'key'};
+		$min_key = $key if not defined $min_key or compare_keys($key, $min_key) < 0;
+	}
+	last if not defined $min_key;
+
+	my @out = map { '' } @Column;
+
+	# inputs are in the order of priority, and records are too within an input.
+	for my $input (@Input)
+	{
+		while(defined $input->{'head'} and compare_keys($input->{'head'}->{'key'}, $min_key) == 0)
+		{
+			my $row = $input->{'head'}->{'row'};
+			my @out_idx = @{$input->{'out_idx'}};
+			for my $idx (0..$#out_idx)
+			{
+				my $cell = $row->[$idx] // '';
+				next if $OptKeepOldOnEmpty and $cell eq '';
+				$out[$out_idx[$idx]] = $cell;
+			}
+			advance($input);
+		}
+	}
+
+	output_record(@out);
+}
+
+close STDOUT or die "$0: write error: $!\n";
+
+exit $ExitUnsorted if $Unsorted;

@@ -90,9 +90,9 @@ prev_frame_ts()
 
 gen_filelist()
 {	
-	echo file $PWD/ffcutp_$ts_a-$ts_b.$ext
-	echo file $PWD/ffcutp_$ts_b-$ts_c.$ext
-	echo file $PWD/ffcutp_$ts_c-$ts_d.$ext
+	echo file "$PWD/ffcutp_$ts_a-$ts_b.$ext"
+	echo file "$PWD/ffcutp_$ts_b-$ts_c.$ext"
+	echo file "$PWD/ffcutp_$ts_c-$ts_d.$ext"
 }
 
 ts_a=$ss
@@ -120,6 +120,11 @@ echo C-D : $ts_c1 -- $ts_d
 # Get input video and audio codec and pixel format
 vcodec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$input")
 acodec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$input" || echo copy)
+case "$acodec" in
+(opus)	acodec=libopus;;
+(mp3)	acodec=libmp3lame;;
+(vorbis)	acodec=libvorbis;;
+esac
 pix_fmt=$(ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt -of default=nw=1:nk=1 "$input")
 
 ffmpeg -nostdin -ss $ts_a -to $ts_b0 -i "$input" -c:v $vcodec -c:a $acodec -pix_fmt $pix_fmt -y ffcutp_$ts_a-$ts_b.$ext

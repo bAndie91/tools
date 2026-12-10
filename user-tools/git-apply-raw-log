@@ -190,7 +190,7 @@ process_buffered_commit()
 		then
 			if [ "$force_parent" = 1 ]
 			then
-				if ! printf '%s\n' "${patch_lines[@]}" | git apply --cached --binary
+				if ! printf '%s\n' "${patch_lines[@]}" | git apply --cached --binary --verbose -3
 				then
 					echo "$0: $input_sha: patch does not apply to the current HEAD, not committing" >&2
 					# nothing was committed, so put the index back where HEAD is
@@ -205,7 +205,7 @@ process_buffered_commit()
 					exit 1
 				fi
 			else
-				printf '%s\n' "${patch_lines[@]}" | git apply --cached --binary
+				printf '%s\n' "${patch_lines[@]}" | git apply --cached --binary --verbose
 			fi
 		fi
 		rebuilt_tree_sha=$(git write-tree)

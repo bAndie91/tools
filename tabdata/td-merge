@@ -241,6 +241,7 @@ sub read_record_from_file
 	return undef if not defined $line;
 
 	my @row = map { unescape_tabdata($_) } split $FS, $line;
+	# return a "head" kind of hash:
 	return {
 		'row' => \@row,
 		'key' => [map { $row[$_] // '' } @{$input->{'key_idx'}}],
@@ -300,7 +301,16 @@ $OpenedFiles{"$out_stat[0]:$out_stat[1]"} = '(stdout)' if @out_stat and -f _;
 # read all the headers first, because the output header is needed before the first record is written.
 for my $file (@OperandArgs)
 {
-	my $input = {'name' => ($file eq '-' ? '(stdin)' : $file), 'lineidx' => 0};
+	my $input = {
+		'name' => ($file eq '-' ? '(stdin)' : $file),
+		'lineidx' => 0,
+		'fh' => undef,
+		'out_idx' => [],
+		'key_idx' => [],
+		'queue' => undef,
+		'warned' => 0,
+		'head' => undef,
+	};
 
 	if($file eq '-')
 	{
@@ -324,6 +334,7 @@ for my $file (@OperandArgs)
 	$OpenedFiles{$identity} = $input->{'name'};
 
 	# an empty input has no header, so no columns either.
+	# process_header() sets @Header.
 	process_header(read_line($input) // '');
 
 	for my $key (@OptKeys)
@@ -344,7 +355,9 @@ for my $file (@OperandArgs)
 		}
 	}
 
+	# for each of the input's columns, its position in the output:
 	$input->{'out_idx'} = [map {$Column{$_}} @Header];
+	# where the key columns sit in this input's rows:
 	$input->{'key_idx'} = [map {$Header{$_}} @OptKeys];
 	push @Input, $input;
 }
@@ -355,6 +368,7 @@ for my $input (@Input)
 	advance($input);
 }
 
+# emit the header:
 output_record(@Column);
 
 while(1)

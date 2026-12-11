@@ -5,6 +5,7 @@ rextr - Extract string groups from text file matching by Regular Expressions
 td-add-headers - Add headers to the tabular data stream and pass through the rows.
 td-alter - Add new columns and fields to tabular data stream, and modify value of existing fields.
 td-collapse - Collapse multiple tabular data records with equivalent keys into one.
+td-complete-tree - Add a new column to tabular data containing tree paths
 td-disamb-headers - Disambiguate headers in tabular data
 td-env - Add tabular data fields to environment and invoke a command for each record
 td-expand - Generate multiple rows from each one row in a Tabular data stream.
@@ -14,6 +15,7 @@ td-gnuplot - Graph tabular data using gnuplot(1)
 td-keepheader - Plug a non header-aware program in the tabular-data processing pipeline
 td-lpstat - lpstat(1) wrapper to output printers status in Tabular Data format
 td-ls - ls(1)-like file list but more machine-parseable
+td-merge - Merge multiple tabular data inputs by key fields, later records overwriting earlier ones.
 td-nup - Transform lines of text into tabluar data by unroll N lines into a row
 td-pivot - Switch columns for rows in tabular data
 td-rename - Rename tabular data columns

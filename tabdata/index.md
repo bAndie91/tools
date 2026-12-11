@@ -13,6 +13,7 @@
 - [td-add-headers](#td-add-headers)
 - [td-alter](#td-alter)
 - [td-collapse](#td-collapse)
+- [td-complete-tree](#td-complete-tree)
 - [td-disamb-headers](#td-disamb-headers)
 - [td-env](#td-env)
 - [td-expand](#td-expand)
@@ -22,6 +23,7 @@
 - [td-keepheader](#td-keepheader)
 - [td-lpstat](#td-lpstat)
 - [td-ls](#td-ls)
+- [td-merge](#td-merge)
 - [td-nup](#td-nup)
 - [td-pivot](#td-pivot)
 - [td-ps](#td-ps)
@@ -32,6 +34,7 @@
 - [td-trans-fixcol](#td-trans-fixcol)
 - [td-trans-group](#td-trans-group)
 - [td-trans-gshadow](#td-trans-gshadow)
+- [td-trans-ipjson](#td-trans-ipjson)
 - [td-trans-ls](#td-trans-ls)
 - [td-trans-mount](#td-trans-mount)
 - [td-trans-passwd](#td-trans-passwd)
@@ -390,6 +393,7 @@ reorder the columns by [td-select](#td-select)(1). Eg. `td-select KEYCOLUMN +RES
     it won't be distibuted into the new column, since the header is already sent,
     but left in the original column just like **-u** option would not be in effect.
     See "pause" and "resume" in the example below.
+    See **-c** option to specify these in command arguments.
 
     **Example**:
 
@@ -406,6 +410,10 @@ reorder the columns by [td-select](#td-select)(1). Eg. `td-select KEYCOLUMN +RES
         COUNT | ID | EVENT        | TIME        | TIME_start | TIME_end | STATUS | STATUS_start | STATUS_end
         2     | 15 |              |             | 10:00      | 10:05    |        |              | ok
         4     | 16 | pause resume | 11:04 11:05 | 11:00      | 11:06    |        |              | err
+
+- -c, --cell _VALUE_
+
+    Anticipate _VALUE_ in **-u** _FIELD_ column.
 
 - -s, --distributed-column-name-separator _STR_
 
@@ -458,15 +466,43 @@ Have to sort input data first.
 
 Group key is always the first input column.
 
+The _FIELD_ field (specified by **--distribute-unique-field**)
+in the first row-group must contain all the cell values which the caller wants to distribute into new columns across the whole table
+(because headers are sent early), or specify them in arguments by (repeated) **-c** option.
+
 If a row in the input data has more cells than the number of columns, those are ignored.
 
 ## SEE ALSO
 
-[td-expand](#td-expand)(1) is a kind of an inverse to [td-collapse](#td-collapse)(1).
+[td-expand](#td-expand)(1), [td-merge](#td-merge)(1).
 
 ## REFERENCES
 
 [td-collapse](#td-collapse)(1) roughly translates to SELECT COUNT(\*) + GROUP\_CONCAT() + GROUP BY in SQL.
+
+# td-complete-tree
+
+## NAME
+
+td-complete-tree - Add a new column to tabular data containing tree paths
+
+## OPTIONS
+
+- --new-column, -n _COLUMN_
+
+    Add new column with this name containing all paths,
+    including parent paths which are missing from the input.
+    Default is **PATH**.
+
+- --path-column, -p _COLUMN_
+
+    Name of the column containing incomplete paths.
+    Only the path's leaf elements is left in this column.
+
+- --path-separator, -s _STRING_
+
+    Path elements are separated by _STRING_ in the full path.
+    Default is `/` slash.
 
 # td-disamb-headers
 
@@ -937,7 +973,7 @@ td-ls \[_OPTIONS_\] \[_PATHS_\] \[-- _FIND-OPTIONS_\]
 - --add-field-macro _FORMAT_
 
     Add extra fields by [find](#find)(1)-style format specification.
-    For valid _FORMAT_s, see **-printf** section in [find](#find)(1).
+    For valid _FORMAT_s, see ["-printf" in [find](#find)(1)](http://man.he.net/man1/find).
     May be added multiple times.
     Putting `\\0` (backslash-zero) in _FORMAT_ screws up the output; don't do that.
 
@@ -996,6 +1032,153 @@ including NUL, vertical-tab, and form-feed are left as-is.
 ## SEE ALSO
 
 [td-select](#td-select)(1), [td-filter](#td-filter)(1), [td-trans-ls](#td-trans-ls)(1), [lr](https://github.com/leahneukirchen/lr)
+
+# td-merge
+
+## NAME
+
+td-merge - Merge multiple tabular data inputs by key fields, later records overwriting earlier ones.
+
+## USAGE
+
+td-merge **-k** _FIELD_ \[**-k** _FIELD_ \[...\]\] \[_OPTIONS_\] \[--\] _FILE_ \[_FILE_ \[...\]\]
+
+## DESCRIPTION
+
+Reads each _FILE_ (a tabular data with its own header) in the given order,
+and writes one tabular data in which every key occurs only once.
+A _FILE_ named `-` is the standard input.
+
+Records are matched by the values of their key fields, see **-k** option.
+If a key occurs more than once, either in different inputs or repeatedly in one input,
+the later record overwrites the earlier one.
+It is done field by field, for the columns that the later record's input has,
+empty cells included (but see **-e** option).
+Columns which the later input does not have, keep their cells' value from earlier inputs.
+
+The output has all the columns of all inputs:
+first the columns of the first input, then each next input's new columns in the order of appearance.
+A cell is empty if none of the matching records have that column.
+
+All the inputs must be sorted by the key fields,
+in the collation order of the current locale (see **LC\_ALL**, **LC\_COLLATE** in [locale](#locale)(7)),
+the same way as [sort](#sort)(1) and [td-sort](#td-sort)(1) do (except for escaped chars, see ["CAVEATS"](#caveats)).
+The first **-k** is the most significant.
+So run [td-merge](#td-merge)(1) in the same locale in which the inputs were sorted.
+That makes it possible to merge the inputs on the fly, without loading them into memory.
+If the inputs are not sorted, see **-s** option, which sorts them for you in memory.
+The output is sorted the same way.
+
+If [td-merge](#td-merge)(1) finds an unsorted input, it warns (once per input) and carries on,
+but the same key may occur more than once in the output.
+See ["EXIT STATUS"](#exit-status).
+
+More illustratively:
+
+    old.td                       new.td
+    | ID | NAME  | QTY |         | ID | QTY | NOTE   |
+    | 1  | apple | 10  |         | 2  | 6   | rotten |
+    | 2  | pear  | 5   |         | 3  | 9   | ripe   |
+
+    td-merge -k ID old.td new.td
+
+    | ID | NAME  | QTY | NOTE   |
+    | 1  | apple | 10  |        |
+    | 2  | pear  | 6   | rotten |
+    | 3  |       | 9   | ripe   |
+
+## OPTIONS
+
+- -k, --key _FIELD_
+
+    Name of a key column.
+    Give it more than once to make a composite key:
+    records match only if all of the key fields are equal.
+    Mandatory.
+    Every input must have all the key columns, otherwise [td-merge](#td-merge)(1) fails.
+    That goes for an empty input as well: it has no header at all.
+
+- -e, --keep-old-on-empty
+
+    A later record's empty cell does not overwrite the cell of the earlier record,
+    so the earlier value is kept.
+    By default an empty cell is data like any other, and overwrites.
+
+- -s, --sort-inputs
+
+    Sort each input by the key fields in memory before merging,
+    so the inputs do not have to be sorted in advance.
+    Records with equal keys keep their order in the input.
+    An input is never reported unsorted with this option.
+
+    It works on inputs of any size,
+    but all the records of all the inputs are held in memory at the same time,
+    so it is recommended only if they fit into the memory.
+    Otherwise sort the inputs in advance by [td-sort](#td-sort)(1), and do not use this option.
+    However see ["Escaped chars in key fields"](#escaped-chars-in-key-fields) caveat if you expect escaped chars in input key fields.
+
+## EXIT STATUS
+
+- **0**
+
+    Success.
+
+- **65**
+
+    Unsorted input was detected.
+    The processing was completed, but the output is not reliable.
+
+- **other**
+
+    Failure, eg. a file can not be opened or read, a key column is missing from an input, or the output can not be written.
+    [td-merge](#td-merge)(1) stops at once, the output is incomplete.
+
+## EXAMPLES
+
+Settings from three sources, the last one has the highest priority:
+
+    td-merge -k NAME defaults.td site.td local.td
+
+The same if they are not sorted yet (and fit into the memory):
+
+    td-merge -s -k NAME defaults.td site.td local.td
+
+Update a table by the output of a command, the empty cells of the new data do not erase anything:
+
+    inventory-dump | td-sort -s -k HOST,HOST -k DISK,DISK | td-merge -e -k HOST -k DISK current.td -
+
+## CAVEATS
+
+### Numeric vs Alphabetical sorting
+
+The keys are compared as strings, in the collation order of the current locale.
+So an input sorted numerically (eg. by `td-sort -k '(ID),(ID)n'`) is reported as unsorted by default:
+10 comes after 9 numerically, but before it as a string.
+To make the two orders the same, pad the numbers to the same width with leading zeros
+before sorting and merging.
+This is how to do it by [td-alter](#td-alter)(1) for non-negative integers, up to 8 digits here:
+
+    td-alter ID='sprintf "%08d", $_' < in.td | td-sort -k ID,ID > in-sorted.td
+
+The padding is in the output too.
+Remove it by:
+
+    td-alter ID='$_ + 0'
+
+### Escaped chars in key fields
+
+[td-sort](#td-sort)(1) does not sort records with escaped chars as [td-merge](#td-merge)(1) expects them,
+so avoid pre-sorting inputs with escaped chars in key fields with [td-sort](#td-sort)(1).
+
+## SEE ALSO
+
+[td-sort](#td-sort)(1) to sort the inputs.
+
+[td-collapse](#td-collapse)(1) joins the cells of records with the same key instead of overwriting them.
+
+## REFERENCES
+
+[td-merge](#td-merge)(1) is analogous to SQL MERGE (upsert).
 
 # td-nup
 
@@ -1057,7 +1240,7 @@ td-select - Show only the specified columns from the input tabular data stream.
 
 ## USAGE
 
-td-select \[_OPTIONS_\] \[--\] \[-\]\[~\]_COLUMN_ \[\[-\]\[~\]_COLUMN_ \[...\]\]
+td-select \[_OPTIONS_\] \[--\] \[-\]\[~\]\[?\]_COLUMN_ \[\[-\]\[~\]\[?\]_COLUMN_ \[...\]\]
 
 ## OPTIONS
 
@@ -1154,6 +1337,13 @@ but by name.
     You don't need to even type **-k**, because a lone _COLUMN-NAME_
     is interpreted as "**-k** _F_" where _F_ is the corresponding field number.
 
+## CAVEATS
+
+As [td-sort](#td-sort)(1) leverages [sort](#sort)(1) for the actual sorting by passing tabdata records to it directly,
+cells with escaped chars (eg. `\n`, `\t`, ...) are sorted not by their unescaped value, but by the escaped one.
+Thus key fields with escaped chars in them may confuse [td-merge](#td-merge)(1) for example,
+because it expects the input to be sorted by unescaped cell data.
+
 ## REFERENCES
 
 [td-sort](#td-sort)(1) is analogous to SQL ORDER BY.
@@ -1210,6 +1400,10 @@ Each field's text must start in the same terminal column as the column name.
 
 
 # td-trans-gshadow
+
+
+
+# td-trans-ipjson
 
 
 

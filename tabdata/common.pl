@@ -19,7 +19,9 @@ use open ':utf8';
 
 # take cli arguments as utf8 strings:
 @ARGV = map {decode('UTF-8', $_, Encode::FB_CROAK)} @ARGV;
-
+$OptionsTerminated = 0;
+@OptionlikeOperands = ();
+@OperandArgs = ();
 
 if(%TabdataOptionDefs)
 {
@@ -28,15 +30,27 @@ if(%TabdataOptionDefs)
 		%TabdataOptionDefs,
 	) or pod2usage(-exitval=>2, -verbose=>99);
 	
-	if(in_list('--', @ARGV) and $ARGV[0] ne '--')
-	{
-		# at least 1 unknown option remained in @ARGV
-		pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: unknown parameter: $ARGV[0]");
-	}
-	
 	# when pass_through option is set:
 	# Note that the options terminator (default "--"), if present, will also be passed through in @ARGV.
-	shift @ARGV if $ARGV[0] eq '--';
+	if($ARGV[0] eq '--') { shift @ARGV; $OptionsTerminated = 1; }
+
+	# an option-like first leftover followed by "--": Getopt::Long stopped at an unknown option
+	if(not $OptionsTerminated and $ARGV[0] =~ /^-./ and in_list('--', @ARGV))
+	{
+		pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: unknown parameter: $ARGV[0]");
+	}
+
+	if(not $OptionsTerminated)
+	{
+		for my $arg (@ARGV)
+		{
+			if($arg =~ /^-./)
+			{
+				push @OptionlikeOperands, $arg;
+			}
+		}
+	}
+	@OperandArgs = @ARGV;
 }
 
 

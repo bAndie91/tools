@@ -124,7 +124,7 @@ If a row in the input data has more cells than the number of columns, those are 
 
 =head1 SEE ALSO
 
-td-expand(1) is a kind of an inverse to td-collapse(1).
+td-expand(1), td-merge(1).
 
 =head1 REFERENCES
 

@@ -34,6 +34,13 @@ is interpreted as "B<-k> I<F>" where I<F> is the corresponding field number.
 
 =back
 
+=head1 CAVEATS
+
+As td-sort(1) leverages sort(1) for the actual sorting by passing tabdata records to it directly,
+cells with escaped chars (eg. C<\n>, C<\t>, ...) are sorted not by their unescaped value, but by the escaped one.
+Thus key fields with escaped chars in them may confuse td-merge(1) for example,
+because it expects the input to be sorted by unescaped cell data.
+
 =head1 REFERENCES
 
 td-sort(1) is analogous to SQL ORDER BY.

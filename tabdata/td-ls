@@ -55,7 +55,7 @@ May be added multiple times.
 =item --add-field-macro I<FORMAT>
 
 Add extra fields by find(1)-style format specification.
-For valid I<FORMAT>s, see B<-printf> section in find(1).
+For valid I<FORMAT>s, see L<find(1)/-printf>.
 May be added multiple times.
 Putting C<\\0> (backslash-zero) in I<FORMAT> screws up the output; don't do that.
 

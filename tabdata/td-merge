@@ -20,8 +20,8 @@ Records are matched by the values of their key fields, see B<-k> option.
 If a key occurs more than once, either in different inputs or repeatedly in one input,
 the later record overwrites the earlier one.
 It is done field by field, for the columns that the later record's input has,
-empty cells included (but see B<-e> option):
-columns which the later input does not have keep the value they had.
+empty cells included (but see B<-e> option).
+Columns which the later input does not have, keep their cells' value from earlier inputs.
 
 The output has all the columns of all inputs:
 first the columns of the first input, then each next input's new columns in the order of appearance.
@@ -29,7 +29,7 @@ A cell is empty if none of the matching records have that column.
 
 All the inputs must be sorted by the key fields,
 in the collation order of the current locale (see B<LC_ALL>, B<LC_COLLATE> in locale(7)),
-the same way as sort(1) and td-sort(1) do.
+the same way as sort(1) and td-sort(1) do (except for escaped chars, see L</CAVEATS>).
 The first B<-k> is the most significant.
 So run td-merge(1) in the same locale in which the inputs were sorted.
 That makes it possible to merge the inputs on the fly, without loading them into memory.
@@ -38,21 +38,21 @@ The output is sorted the same way.
 
 If td-merge(1) finds an unsorted input, it warns (once per input) and carries on,
 but the same key may occur more than once in the output.
-See B<EXIT STATUS>.
+See L</EXIT STATUS>.
 
 More illustratively:
 
   old.td                       new.td
-  | ID | NAME  | QTY |         | ID | QTY | NOTE  |
-  | 1  | apple | 10  |         | 2  | 6   | hello |
-  | 2  | pear  | 5   |         | 3  | 9   | x     |
+  | ID | NAME  | QTY |         | ID | QTY | NOTE   |
+  | 1  | apple | 10  |         | 2  | 6   | rotten |
+  | 2  | pear  | 5   |         | 3  | 9   | ripe   |
 
   td-merge -k ID old.td new.td
 
-  | ID | NAME  | QTY | NOTE  |
-  | 1  | apple | 10  |       |
-  | 2  | pear  | 6   | hello |
-  | 3  |       | 9   | x     |
+  | ID | NAME  | QTY | NOTE   |
+  | 1  | apple | 10  |        |
+  | 2  | pear  | 6   | rotten |
+  | 3  |       | 9   | ripe   |
 
 =head1 OPTIONS
 
@@ -84,6 +84,7 @@ It works on inputs of any size,
 but all the records of all the inputs are held in memory at the same time,
 so it is recommended only if they fit into the memory.
 Otherwise sort the inputs in advance by td-sort(1), and do not use this option.
+However see L</Escaped chars in key fields> caveat if you expect escaped chars in input key fields.
 
 =back
 
@@ -119,12 +120,14 @@ The same if they are not sorted yet (and fit into the memory):
 
 Update a table by the output of a command, the empty cells of the new data do not erase anything:
 
-  inventory-dump | td-sort -k HOST,HOST -k DISK,DISK | td-merge -e -k HOST -k DISK current.td -
+  inventory-dump | td-sort -s -k HOST,HOST -k DISK,DISK | td-merge -e -k HOST -k DISK current.td -
 
 =head1 CAVEATS
 
+=head2 Numeric vs Alphabetical sorting
+
 The keys are compared as strings, in the collation order of the current locale.
-So an input sorted numerically (eg. by C<td-sort -k ID,IDn>) is reported as unsorted by default:
+So an input sorted numerically (eg. by C<td-sort -k '(ID),(ID)n'>) is reported as unsorted by default:
 10 comes after 9 numerically, but before it as a string.
 To make the two orders the same, pad the numbers to the same width with leading zeros
 before sorting and merging.
@@ -136,6 +139,11 @@ The padding is in the output too.
 Remove it by:
 
   td-alter ID='$_ + 0'
+
+=head2 Escaped chars in key fields
+
+td-sort(1) does not sort records with escaped chars as td-merge(1) expects them,
+so avoid pre-sorting inputs with escaped chars in key fields with td-sort(1).
 
 =head1 SEE ALSO
 
@@ -166,14 +174,13 @@ use IO::Handle;
 use POSIX qw/strcoll/;
 do '/usr/lib/tool/perl5/tabdata/common.pl' or die "$@";
 
-die "$0: missing --key option\n" if not @OptKeys;
-die "$0: no input given\n" if not @ARGV;
-
-for my $arg (@ARGV)
+if(@OptionlikeOperands)
 {
-	# only the options before the first FILE are parsed, the rest stays in @ARGV
-	pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: unknown parameter: $arg") if $arg =~ /^-./;
+	pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: unknown, misplaced, or incomplete option(s): ".join(" ", @OptionlikeOperands));
 }
+
+pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: missing --key option") if not @OptKeys;
+pod2usage(-exitval=>2, -verbose=>99, -msg=>"$0: no input given") if not @OperandArgs;
 
 
 sub read_line
@@ -194,7 +201,7 @@ sub read_line
 		return undef;
 	}
 
-	$input->{'line'}++;
+	$input->{'lineidx'}++;
 	chomp $line;
 	return $line;
 }
@@ -237,7 +244,7 @@ sub read_record_from_file
 	return {
 		'row' => \@row,
 		'key' => [map { $row[$_] // '' } @{$input->{'key_idx'}}],
-		'line' => $input->{'line'},
+		'lineidx' => $input->{'lineidx'},
 	};
 }
 
@@ -253,7 +260,7 @@ sub load_sorted
 	}
 
 	# records with equal keys keep their order
-	$input->{'queue'} = [sort { compare_keys($a->{'key'}, $b->{'key'}) or $a->{'line'} <=> $b->{'line'} } @records];
+	$input->{'queue'} = [sort { compare_keys($a->{'key'}, $b->{'key'}) or $a->{'lineidx'} <=> $b->{'lineidx'} } @records];
 }
 
 sub advance
@@ -272,7 +279,7 @@ sub advance
 	{
 		if(not $input->{'warned'})
 		{
-			warn "$0: $input->{'name'}: line $head->{'line'}: not sorted by the key fields\n";
+			warn "$0: $input->{'name'}: line $head->{'lineidx'}: not sorted by the key fields\n";
 			$input->{'warned'} = 1;
 		}
 		$Unsorted = 1;
@@ -284,11 +291,16 @@ sub advance
 %Column = ();
 @Input = ();
 $Unsorted = 0;
+%OpenedFiles = ();
+
+my @out_stat = stat STDOUT;
+$OpenedFiles{"$out_stat[0]:$out_stat[1]"} = '(stdout)' if @out_stat and -f _;
+
 
 # read all the headers first, because the output header is needed before the first record is written.
-for my $file (@ARGV)
+for my $file (@OperandArgs)
 {
-	my $input = {'name' => ($file eq '-' ? '(stdin)' : $file), 'line' => 0};
+	my $input = {'name' => ($file eq '-' ? '(stdin)' : $file), 'lineidx' => 0};
 
 	if($file eq '-')
 	{
@@ -298,6 +310,18 @@ for my $file (@ARGV)
 	{
 		open $input->{'fh'}, '<:utf8', encode_utf8($file) or die "$0: $file: $!\n";
 	}
+
+	my @stat = stat $input->{'fh'};
+	if(not @stat)
+	{
+		die "$0: $input->{'name'}: can not stat opened file: $!\n";
+	}
+	my $identity = "$stat[0]:$stat[1]";
+	if(exists $OpenedFiles{$identity})
+	{
+		die "$0: $input->{'name'}: same file as $OpenedFiles{$identity}\n";
+	}
+	$OpenedFiles{$identity} = $input->{'name'};
 
 	# an empty input has no header, so no columns either.
 	process_header(read_line($input) // '');

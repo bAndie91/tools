@@ -102,7 +102,7 @@ See B<--prefix> option.
 Add B<DATA> to the prefix which is printed before each command execution.
 See B<--prefix> option.
 
-=item --prefix-add-lf
+=item --prefix-add-tab
 
 Add a B<TAB> char to the prefix which is printed before each command execution.
 See B<--prefix> option.

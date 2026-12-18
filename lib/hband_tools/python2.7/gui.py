@@ -7,6 +7,7 @@ import gtk
 import gobject
 import xdg.BaseDirectory
 import fcntl
+import atexit
 import threading
 import traceback
 from .files import *
@@ -191,7 +192,7 @@ class Window(gtk.Window):
 		self.gsignalhandlermanager.connect('map-event', self._on_map_event)
 		self.gsignalhandlermanager.connect_once('map-event', self._on_first_map_event)
 
-		self.property_persistor = PropertyPersistor(self, opt.get('name', self.get_name()), [])
+		self.property_persistor = PropertyPersistor(self, opt.get('name', self.get_name()), [], appname=opt.get('appname'))
 	
 	def _on_map_event(self, widget, event):
 		if self._default_position[0] is not None:
@@ -304,12 +305,37 @@ class DeactivatedPropertyPersistorContext(object):
 				self.property_persistor.active = self.original_active
 		return False
 
+# Persistors holding changes which are not written to disk yet.
+_persistors_with_pending_writes = set()
+
+def _flush_pending_property_writes():
+	for persistor in list(_persistors_with_pending_writes):
+		try:
+			persistor.flush()
+		except Exception:
+			traceback.print_exc()
+
+# the changes of the last moments before exit are not lost
+atexit.register(_flush_pending_property_writes)
+
 class PropertyPersistor(object):
-	def __init__(self, obj, obj_name, property_descriptors):
-		assert hasattr(__main__, 'APPNAME') and isinstance(__main__.APPNAME, basestring) and __main__.APPNAME, "Set APPNAME global variable."
+	def __init__(self, obj, obj_name, property_descriptors, appname=None, write_delay=1.0):
+		"""
+		appname: the properties are saved under this application name. Defaults to the APPNAME global variable
+			of the main program, if there is one.
+		write_delay: seconds to wait with writing to disk after the last change, so that a burst of changes
+			(eg. the user dragging a window) is written only once. No waiting if it is not positive.
+		"""
+		if appname is None:
+			appname = getattr(__main__, 'APPNAME', None)
+		assert isinstance(appname, basestring) and appname, "Pass appname, or set APPNAME global variable."
 		self.obj = obj
 		self.obj_name = obj_name
-		self._filepath = os.path.join(xdg.BaseDirectory.save_config_path(__main__.APPNAME), 'auto-properties.ini')
+		self.appname = appname
+		self.write_delay = write_delay
+		self._pending = {}
+		self._write_timer = None
+		self._filepath = os.path.join(xdg.BaseDirectory.save_config_path(appname), 'auto-properties.ini')
 		self._inifile = None
 		self.triggers = {}
 		self.applicators = {}
@@ -342,8 +368,37 @@ class PropertyPersistor(object):
 		for prop_name, getter in self.triggers[trigger_signal]:
 			value = getter(widget, *signal_args)
 			changed_props[prop_name] = value
-		self.persist(changed_props)
-		# TODO add timer to better schedule writing to disk
+		self.persist_later(changed_props)
+
+	def persist_later(self, properties):
+		"""
+		Save the properties when `write_delay` seconds passed since the last call, with all the properties given
+		meanwhile. Until then, self.props already reflects them.
+		"""
+		self.props.update(properties)
+		if self.write_delay <= 0:
+			self.persist(properties)
+			return
+		self._pending.update(properties)
+		if self._write_timer is not None:
+			glib.source_remove(self._write_timer)
+		self._write_timer = glib.timeout_add(int(self.write_delay * 1000), self._on_write_timer)
+		_persistors_with_pending_writes.add(self)
+
+	def flush(self):
+		"""Write the pending properties now."""
+		if self._write_timer is not None:
+			glib.source_remove(self._write_timer)
+			self._write_timer = None
+		_persistors_with_pending_writes.discard(self)
+		pending, self._pending = self._pending, {}
+		if pending:
+			self.persist(pending)
+
+	def _on_write_timer(self):
+		self._write_timer = None
+		self.flush()
+		return False  # not to repeat
 	
 	def persist(self, properties):
 		dirpath = os.path.dirname(self._filepath)

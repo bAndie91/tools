@@ -286,6 +286,20 @@ class Scrollable(gtk.ScrolledWindow):
 		extra_h = hsb_h + spacing
 		return child_w+extra_w, child_h+extra_h
 
+class TreeViewSpacerColumn(gtk.TreeViewColumn):
+	"""
+	An empty column to be appended after the other columns of a TreeView, which then can keep their widths: it takes
+	the free width of the view, and requests only 1 pixel, so it never makes the view scroll horizontally.
+	It does not expand, since GtkTreeView gives the free width to the last column if none of the columns expands.
+	(With an expanding column, GTK 2.x gives a negative width, at the next relayout, to a resizable column which the
+	user dragged to its minimum width.)
+	"""
+	def __init__(self):
+		super(TreeViewSpacerColumn, self).__init__()
+		self.set_resizable(False)
+		self.set_sizing(gtk.TREE_VIEW_COLUMN_FIXED)
+		self.set_fixed_width(1)
+
 class DeactivatedPropertyPersistorContext(object):
 	def __init__(self, property_persistor):
 		self.property_persistor = property_persistor
@@ -451,3 +465,8 @@ def widget_coordinates(widget, corner):
 		return (X + x, Y + y + h)
 	elif corner == gtk.CORNER_BOTTOM_RIGHT:
 		return (X + x + w, Y + y + h)
+
+def move_within_screen(window, x, y, visible_px=100):
+	"""Window.move(), but not out of the screen, which may be smaller than when the position was saved."""
+	screen = window.get_screen()
+	window.move(max(0, min(int(x), screen.get_width() - visible_px)), max(0, min(int(y), screen.get_height() - visible_px)))

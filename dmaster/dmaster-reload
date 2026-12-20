@@ -1,5 +1,32 @@
 #!/bin/sh
 
+true <<<EOF
+
+=pod
+
+=head1 NAME
+
+dmaster-reload - Reload daemontab(5)
+
+=head1 SYNOPSIS
+
+dmaster-reload [I<--hard>]
+
+=head1 DESCRIPTION
+
+Reload dmaster(1) configuration from F</etc/daemontab>.
+New daemons which were added are started, removed ones are terminated,
+but those only commands of which are changed, are not restarted,
+except if called with the B<--hard> option.
+
+=head1 SEE ALSO
+
+dmaster(1)
+
+=cut
+
+EOF
+
 set -e
 
 signal=HUP

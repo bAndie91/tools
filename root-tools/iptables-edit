@@ -1,0 +1,25 @@
+#!/bin/bash
+
+myname=${0##*/}
+TABLESCMD=${myname%-*}
+
+f0=/tmp/firewall-$TABLESCMD-0.txt
+f=/tmp/firewall-$TABLESCMD.txt
+$TABLESCMD-save | tee $f0 > $f
+m=`md5sum $f`
+
+while true
+do
+	"${EDITOR:-${VISUAL:-mcedit}}" $f
+	
+	n=`md5sum $f`
+	if [ "${m::32}" != "${n::32}" ]; then
+		git diff --no-index "$f0" "$f"
+		$TABLESCMD-restore < $f && break || read -p "Press Enter to re-edit."
+	else
+		echo "No changes made." >&2
+		break
+	fi
+done
+
+rm $f0 $f

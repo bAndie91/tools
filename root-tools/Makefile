@@ -1,7 +1,7 @@
 
 TOOLS_TARGET_DIR = /usr/tool
 
-TOOLS = anacron-peruser hidedir nf_condition sshwho swapoff-progress syncifstate noshellinject
+TOOLS = anacron-peruser hidedir nf_condition sshwho swapoff-progress syncifstate noshellinject iptables-edit ip6tables-edit
 
 TOOLS_TARGET_FILES := $(addprefix $(TOOLS_TARGET_DIR)/,$(TOOLS))
 

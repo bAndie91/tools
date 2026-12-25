@@ -1,0 +1,69 @@
+#!/bin/bash
+
+set -e
+set -o pipefail
+set -u
+
+TAB=$'\t'
+oci_ref=$1
+
+
+if [[ $oci_ref =~ ^([^/]+)/(.+)$ ]]
+then
+	oci_host=${BASH_REMATCH[1]}
+	oci_repo_prefix=${BASH_REMATCH[2]}
+else
+	oci_host=$oci_ref
+	oci_repo_prefix=''
+fi
+
+oci_repo_prefix_len=${#oci_repo_prefix}
+
+
+regctl repo ls "$oci_host" |\
+while read -r oci_repo
+do
+	if [ "${oci_repo:0:$oci_repo_prefix_len}" = "$oci_repo_prefix" ]
+	then
+		regctl tag ls "$oci_host/$oci_repo" |\
+		while read -r image_tag
+		do
+			digest=`regctl image digest "$oci_host/$oci_repo:$image_tag"`
+			printf '%s\t%s\t%s\n' "$oci_repo" "$image_tag" "$digest"
+		done
+	fi
+done |\
+{
+	declare -a repos
+	declare -A repo_digests
+	declare -A digests_of_repo
+	declare -A tags_of_image_digest
+	
+	while IFS="$TAB" read -r oci_repo image_tag digest
+	do
+		if [ -z "${digests_of_repo[$oci_repo]:-}" ]
+		then
+			repos+=("$oci_repo")
+		fi
+		if [ -z "${repo_digests["$oci_repo@$digest"]:-}" ]
+		then
+			repo_digests["$oci_repo@$digest"]=1
+			digests_of_repo[$oci_repo]=${digests_of_repo[$oci_repo]:-}${digests_of_repo[$oci_repo]:+ }$digest
+		fi
+		tags_of_image_digest[$digest]=${tags_of_image_digest[$digest]:-}${tags_of_image_digest[$digest]:+ }$image_tag
+	done
+	
+	for oci_repo in "${repos[@]}"
+	do
+		for digest in ${digests_of_repo[$oci_repo]}
+		do
+			digest_abbrev=$digest
+			if [[ $digest =~ ^([^:]+:....).*(....)$ ]]
+			then
+				digest_abbrev=${BASH_REMATCH[1]}..${BASH_REMATCH[2]}
+			fi
+			image_tags=${tags_of_image_digest[$digest]}
+			echo "$oci_repo$TAB$digest_abbrev$TAB$image_tags"
+		done
+	done
+}

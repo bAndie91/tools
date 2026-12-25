@@ -137,6 +137,7 @@ TOOLS ?= \
   nsjoin \
   nthash.py \
   numoff \
+  ocitags \
   ocspverify \
   organizebydate \
   organizebydate-conflict-resolve-filename-version \

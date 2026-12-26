@@ -29,7 +29,8 @@ do
 		while read -r image_tag
 		do
 			digest=`regctl image digest "$oci_host/$oci_repo:$image_tag"`
-			printf '%s\t%s\t%s\n' "$oci_repo" "$image_tag" "$digest"
+			created=`regctl image inspect "$oci_host/$oci_repo:$image_tag" | jq -r .created`
+			printf '%s\t%s\t%s\t%s\n' "$oci_repo" "$created" "$image_tag" "$digest"
 		done
 	fi
 done |\
@@ -38,8 +39,9 @@ done |\
 	declare -A repo_digests
 	declare -A digests_of_repo
 	declare -A tags_of_image_digest
+	declare -A image_created
 	
-	while IFS="$TAB" read -r oci_repo image_tag digest
+	while IFS="$TAB" read -r oci_repo created image_tag digest
 	do
 		if [ -z "${digests_of_repo[$oci_repo]:-}" ]
 		then
@@ -51,7 +53,10 @@ done |\
 			digests_of_repo[$oci_repo]=${digests_of_repo[$oci_repo]:-}${digests_of_repo[$oci_repo]:+ }$digest
 		fi
 		tags_of_image_digest[$digest]=${tags_of_image_digest[$digest]:-}${tags_of_image_digest[$digest]:+ }$image_tag
+		image_created[$digest]=$created
 	done
+	
+	echo "IMAGE${TAB}CREATED${TAB}DIGEST${TAB}TAGS"
 	
 	for oci_repo in "${repos[@]}"
 	do
@@ -63,7 +68,8 @@ done |\
 				digest_abbrev=${BASH_REMATCH[1]}..${BASH_REMATCH[2]}
 			fi
 			image_tags=${tags_of_image_digest[$digest]}
-			echo "$oci_repo$TAB$digest_abbrev$TAB$image_tags"
+			created=${image_created[$digest]} ; created=${created/T/ } ; created=${created%.*}
+			echo "$oci_repo$TAB$created$TAB$digest_abbrev$TAB$image_tags"
 		done
 	done
 }

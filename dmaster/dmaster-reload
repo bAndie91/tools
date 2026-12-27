@@ -1,6 +1,6 @@
 #!/bin/sh
 
-true <<<EOF
+true '
 
 =pod
 
@@ -25,7 +25,7 @@ dmaster(1)
 
 =cut
 
-EOF
+'
 
 set -e
 

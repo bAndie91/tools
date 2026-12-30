@@ -2685,21 +2685,24 @@ class GTabData(object):
 		macros['row'] = macros['row'].as_dict(map_obj_attr_cb('raw'))
 		macros['selected_rows'] = [row.as_dict(map_obj_attr_cb('raw')) for row in macros['selected_rows']]
 		macros['n_selected'] = n_selected
-		# add user-defined menu items
+		# add user-defined menu items:
 		populate_row_context_menu(popup_menu, cliargs.context_menu, macros)
 		
-		# add gtabdata-specific menu items:
+		# add general menu items:
 		if popup_menu.get_children():
 			popup_menu.append(gtk.SeparatorMenuItem())
-		mi = ImageMenuItem(label="Copy cell", icon=gtk.STOCK_COPY)
-		mi.connect('activate', on_context_menu_copy, popup_menu, 'cell', 'raw')
-		popup_menu.append(mi)
+			
+		if macros['cell'] is not None:
+			mi = ImageMenuItem(label="Copy cell", icon=gtk.STOCK_COPY)
+			mi.connect('activate', on_context_menu_copy, popup_menu, 'cell', 'raw')
+			popup_menu.append(mi)
 		
-		smi = SubmenuMenuItem(label="Copy row", icon=gtk.STOCK_COPY)
-		smi.append(ImageMenuItem(label="as JSON", activate=(on_context_menu_copy, popup_menu, 'row', 'json')))
-		smi.append(ImageMenuItem(label="as TabData (visible columns)", activate=(on_context_menu_copy, popup_menu, 'row', 'td-viscol')))
-		smi.append(ImageMenuItem(label="as TabData (all columns)", activate=(on_context_menu_copy, popup_menu, 'row', 'td-allcol')))
-		popup_menu.append(smi)
+		if macros['row'].keys():
+			smi = SubmenuMenuItem(label="Copy row", icon=gtk.STOCK_COPY)
+			smi.append(ImageMenuItem(label="as JSON", activate=(on_context_menu_copy, popup_menu, 'row', 'json')))
+			smi.append(ImageMenuItem(label="as TabData (visible columns)", activate=(on_context_menu_copy, popup_menu, 'row', 'td-viscol')))
+			smi.append(ImageMenuItem(label="as TabData (all columns)", activate=(on_context_menu_copy, popup_menu, 'row', 'td-allcol')))
+			popup_menu.append(smi)
 		
 		if n_selected > 1:
 			smi = SubmenuMenuItem(label="Copy selection", icon=gtk.STOCK_COPY)

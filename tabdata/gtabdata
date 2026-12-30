@@ -71,7 +71,15 @@ def successor_iter(model, predecessor):
 		return successor
 
 
-class TreeModelRow(object):
+class UnbackedTreeModelRow(object):
+	def as_dict(self, callback = None, cb_data = None):
+		return {}
+	def __repr__(self):
+		return '<%s %s>' % (self.__class__.__name__, self.as_dict())
+	def __len__(self):
+		return 0
+
+class TreeModelRow(UnbackedTreeModelRow):
 	"""proxy class for inextensible gtk.TreeModelRow"""
 	def __init__(self, treemodelrow, upstream_treemodel):
 		self.real_treemodelrow = treemodelrow
@@ -98,8 +106,6 @@ class TreeModelRow(object):
 		return self.real_treemodelrow.__len__()
 	def as_dict(self, callback = lambda x, cb_data: x, cb_data = None):
 		return dict([(col_name, callback(self[col_name], cb_data)) for col_name in self.upstream_treemodel.column_name])
-	def __repr__(self):
-		return '<%s %s>' % (self.__class__.__name__, self.as_dict())
 
 #class TreeModelProxy(object):
 #	@staticmethod
@@ -2085,7 +2091,7 @@ def populate_row_context_menu(menu, items, macros):
 def gen_focus_data(treeview, c_treepath, tv_col):
 	column = None if tv_col is None or not isinstance(tv_col, TreeViewDataColumn) else tv_col.name
 	if c_treepath is None:
-		row = {}
+		row = UnbackedTreeModelRow()
 		cell = None
 	else:
 		row = treeview.get_model()[c_treepath]

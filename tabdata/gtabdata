@@ -1731,12 +1731,16 @@ class NoGtkThreadContext(object):
 class GDKCursor(object):
 	def __init__(self, gdk_window, cursor):
 		self.window = gdk_window
-		self.prev_cursor = self.window.get_cursor()
-		self.this_cursor = cursor if isinstance(cursor, gtk.gdk.Cursor) else gtk.gdk.Cursor(self.window.get_display(), cursor)
+		self.cursor = cursor
 	def __enter__(self):
-		return self.window.set_cursor(self.this_cursor)
+		self.prev_cursor = self.window.get_cursor()
+		this_cursor = self.cursor if isinstance(self.cursor, gtk.gdk.Cursor) else gtk.gdk.Cursor(self.window.get_display(), self.cursor)
+		self.window.set_cursor(this_cursor)
+		# make it visible right away, even when called outside of the main loop
+		self.window.get_display().flush()
 	def __exit__(self, exc_type, exc_val, exc_tb):
 		self.window.set_cursor(self.prev_cursor)
+		self.window.get_display().flush()
 		return False  # don't ignore exceptions
 
 class CompositeContext(object):
@@ -2465,6 +2469,15 @@ class GTabData(object):
 			yield tabdata_decode_record(line.rstrip('\n'), n_fields=n_fields)
 	
 	def load_table(self):
+		error_dialogs = []
+		with ContextTransitionContext(GtkThreadContext(), GDKCursor(self.main_win.window, gtk.gdk.WATCH)):
+			self._load_table(error_dialogs.append)
+		# open the dialogs only after the wait cursor is gone
+		for show_error_dialog in error_dialogs:
+			with GtkThreadContext():
+				show_error_dialog()
+	
+	def _load_table(self, report_error):
 		self.main_table.set_show_expanders(cliargs.treepath_field is not None)
 		
 		if cliargs.db_query:
@@ -2489,8 +2502,7 @@ class GTabData(object):
 				raise ValueError()
 
 			def execution_error(err):
-				with GtkThreadContext():
-					ErrorMessage("Command failed with %s: <tt>%s</tt>\nDetails:" % (err.type, err.code), title="gTabData: execution error", details=err.details)
+				report_error(partial(ErrorMessage, "Command failed with %s: <tt>%s</tt>\nDetails:" % (err.type, err.code), title="gTabData: execution error", details=err.details))
 				
 			try:
 				proc = spawn_subprocess(command, shell=in_shell, stdin=open(os.devnull, 'r'), stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True)
@@ -2500,8 +2512,7 @@ class GTabData(object):
 				header_line = proc.stdout.readline()
 				header_line = header_line.rstrip('\n')
 				if header_line == '':
-					with GtkThreadContext():
-						ErrorMessage("Header is empty", title="gTabData: empty header", details="Refusing to update the table.")
+					report_error(partial(ErrorMessage, "Header is empty", title="gTabData: empty header", details="Refusing to update the table."))
 				else:
 					td_header = tabdata_decode_record(header_line)
 					self.load_columns(td_header)
@@ -2580,21 +2591,20 @@ class GTabData(object):
 		with GtkThreadContext():
 			self.main_table.bulk_loading = True
 
-		with ContextTransitionContext(GtkThreadContext(), GDKCursor(self.main_win.window, gtk.gdk.WATCH)):
-			data_processor = TimedChunkProcessor(
-				chunk_starter = lambda func: gobject.idle_add(glib_callback_once, func, priority=gobject.PRIORITY_DEFAULT_IDLE),
-				iterator = data_rows_iterator,
-				loop_context = CompositeContext(GtkThreadContext(),),
-				loop_func = self.load_data_row,
-				callback_param = cb_data,
-				timebox_sec = 1.5)
-			data_processor.run()
-			data_processor.join()
+		data_processor = TimedChunkProcessor(
+			chunk_starter = lambda func: gobject.idle_add(glib_callback_once, func, priority=gobject.PRIORITY_DEFAULT_IDLE),
+			iterator = data_rows_iterator,
+			loop_context = CompositeContext(GtkThreadContext(),),
+			loop_func = self.load_data_row,
+			callback_param = cb_data,
+			timebox_sec = 1.5)
+		data_processor.run()
+		data_processor.join()
 
 		if self.tabdata_key_field is not None:
 			obsolete_data_keys = old_data_keys - cb_data['existing_keys']
 			# TODO TimedChunkProcessor
-			with GtkThreadContext(), GDKCursor(self.main_win.window, gtk.gdk.WATCH):
+			with GtkThreadContext():
 				# delete no longer existing rows
 				for key in obsolete_data_keys:
 					obsolete_row = base_model.get_indexed_row(key, index=self.tabdata_key_field)

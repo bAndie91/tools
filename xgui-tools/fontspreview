@@ -391,9 +391,23 @@ class FontViewer(object):
 	
 	def popup_preview_menu(self, font_name, button, time):
 		"""Context menu of a font's preview"""
+		highlighted = self.get_shown_highlighted_fonts()
 		self.popup_menu([
 			("Focus in list", lambda: self.focus_in_list(font_name), True),
+			("Select all highlighted", lambda: self.select_fonts(highlighted), bool(highlighted)),
 		], button, time)
+	
+	def get_shown_highlighted_fonts(self):
+		"""The highlighted fonts which are in the preview, in alphabetical order"""
+		return sorted(font_name for font_name in self.highlighted if self.font_shown[font_name])
+	
+	def select_fonts(self, font_names):
+		"""Select exactly the listed ones of the given fonts, without scrolling"""
+		selection = self.font_tree.get_selection()
+		selection.unselect_all()
+		for row in self.font_store:
+			if row[1] in font_names:
+				selection.select_iter(row.iter)
 	
 	def focus_in_list(self, font_name):
 		"""Put the focus frame on the font's row and scroll there, leaving the selection alone"""

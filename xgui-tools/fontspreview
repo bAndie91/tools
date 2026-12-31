@@ -26,6 +26,8 @@ InactiveGray = gtk.gdk.color_parse("#D0D0D0")
 Black = gtk.gdk.color_parse("black")
 # words in labels looking like the previews they refer to: (frame, background or None for the default)
 WordColors = {"highlighted": (Yellow, Yellow), "marked": (Red, None)}
+# context menu icons, by the first word of the item
+MenuIcons = {"Focus": gtk.STOCK_JUMP_TO, "Open": gtk.STOCK_OPEN, "Copy": gtk.STOCK_COPY}
 
 # Preview font size limits (points)
 FontSizeDefault = 18
@@ -660,7 +662,13 @@ class FontViewer(object):
 				menu.append(gtk.SeparatorMenuItem())
 				continue
 			label, action, enabled = item
-			menu_item = gtk.MenuItem()
+			icon = MenuIcons.get(label.split()[0])
+			if icon is None:
+				menu_item = gtk.MenuItem()
+			else:
+				menu_item = gtk.ImageMenuItem()
+				menu_item.set_image(gtk.image_new_from_stock(icon, gtk.ICON_SIZE_MENU))
+				menu_item.set_always_show_image(True)  # even if the desktop turns menu icons off
 			menu_item.add(make_label(label))
 			menu_item.set_sensitive(enabled)
 			menu_item.connect("activate", lambda widget, action: action(), action)

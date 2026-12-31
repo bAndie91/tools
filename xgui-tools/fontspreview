@@ -407,9 +407,8 @@ class FontViewer(object):
 		return sorted(font_name for font_name in self.highlighted if self.font_rendered[font_name])
 	
 	def select_fonts(self, font_names):
-		"""Select exactly the listed ones of the given fonts, without scrolling"""
+		"""Add the listed ones of the given fonts to the selection, without scrolling"""
 		selection = self.font_tree.get_selection()
-		selection.unselect_all()
 		for row in self.font_store:
 			if row[1] in font_names:
 				selection.select_iter(row.iter)

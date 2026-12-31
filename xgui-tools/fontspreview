@@ -169,6 +169,12 @@ class FontViewer(object):
 		name_col.set_sort_column_id(1)
 		self.font_tree.append_column(name_col)
 		
+		# quick search (typing in the list) matches any part of the font names, as the filter does
+		self.font_tree.set_search_column(1)
+		# the function returns False for a matching row
+		self.font_tree.set_search_equal_func(lambda model, column, key, row_iter:
+			key.lower() not in model.get_value(row_iter, column).lower())
+		
 		list_scroll.add(self.font_tree)
 		list_vbox.pack_start(list_scroll, True, True, 0)
 		hpaned.pack2(list_vbox, False, False)

@@ -104,6 +104,7 @@ class FontViewer(object):
 		self.font_store = gtk.ListStore(bool, str)
 		self.font_tree = gtk.TreeView(self.font_store)
 		self.font_tree.set_headers_visible(True)
+		self.font_tree.get_selection().set_mode(gtk.SELECTION_MULTIPLE)
 		
 		# Checkbox column
 		toggle_renderer = gtk.CellRendererToggle()
@@ -174,11 +175,18 @@ class FontViewer(object):
 		return [f for f in self.all_fonts if filter_text in f.lower()]
 	
 	def update_font_list(self):
-		"""List the fonts matching the filter"""
+		"""List the fonts matching the filter, those staying listed remain selected"""
+		selected = set(self.get_selected_fonts())
 		self.font_store.clear()
-		listed = self.get_listed_fonts()
-		for font in listed:
-			self.font_store.append([self.font_shown[font], font])
+		for font in self.get_listed_fonts():
+			row = self.font_store.append([self.font_shown[font], font])
+			if font in selected:
+				self.font_tree.get_selection().select_iter(row)
+	
+	def get_selected_fonts(self):
+		"""The fonts whose rows are selected in the list"""
+		model, paths = self.font_tree.get_selection().get_selected_rows()
+		return [model[path][1] for path in paths]
 	
 	def update_preview(self):
 		"""Initial setup of preview pane - only called once at startup"""

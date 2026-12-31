@@ -464,12 +464,15 @@ class FontViewer(object):
 		"""The menu items opening font files, font_name being the one the menu is opened on (or None)"""
 		try:
 			this_files = self.get_font_files([font_name] if font_name else [])
+			highlighted_files = self.get_font_files(self.get_rendered_highlighted_fonts())
 		except (OSError, subprocess.CalledProcessError) as error:
 			message = "Cannot list the font files: %s" % error
 			return [("Open font files", lambda: self.show_error(message), True)]
 		return [
 			("Open this font's %s (%d)" % ("file" if len(this_files) == 1 else "files", len(this_files)),
 				lambda: self.open_files(this_files), bool(this_files)),
+			("Open highlighted fonts' files (%d)" % len(highlighted_files),
+				lambda: self.open_files(highlighted_files), bool(highlighted_files)),
 		]
 	
 	def open_files(self, paths):

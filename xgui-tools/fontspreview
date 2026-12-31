@@ -43,6 +43,7 @@ class FontViewer(object):
 		
 		# Timer for delayed preview update
 		self.update_timer = None
+		self.preview_text = ""  # the sample text the previews are meant to show
 		
 		# Map to track preview widgets for each font
 		self.font_widgets = {}  # font_name -> (name_label, sample_label, eventbox)
@@ -156,6 +157,7 @@ class FontViewer(object):
 	
 	@sample_text.setter
 	def sample_text(self, new):
+		self.preview_text = new
 		self.text_entry.set_text(new)
 	
 	def get_filtered_fonts(self):
@@ -192,22 +194,22 @@ class FontViewer(object):
 			self.render_scheduler = glib.timeout_add(10, lambda *X: self.render_next_preview_cb(), priority=glib.PRIORITY_DEFAULT_IDLE)
 	
 	def render_next_preview_cb(self):
-		"""Take one font off the render queue: create its preview or update the existing one"""
-		if self.preview_render_queue:
-			font_name = self.preview_render_queue.pop(0)
-			if font_name in self.font_widgets:
-				self.update_font_preview(font_name)
-			else:
-				self.create_font_preview(font_name)
+		"""Update the outdated preview nearest to the view, or else create the next queued one"""
+		outdated = [font_name for font_name in self.font_widgets if self.is_outdated(font_name)]
+		if outdated:
+			# chosen anew each time, to follow the scrolling
+			self.update_font_preview(min(outdated, key=self.render_priority))
+		elif self.preview_render_queue:
+			self.create_font_preview(self.preview_render_queue.pop(0))
 		
-		if self.preview_render_queue:
+		if len(outdated) > 1 or self.preview_render_queue:
 			return True
 		self.render_scheduler = None
 		return False
 	
 	def render_sample(self, font_name, sample_label):
 		"""Show the current sample text at the current size in the given font"""
-		sample_label.set_text(self.sample_text)
+		sample_label.set_text(self.preview_text)
 		# set the family apart: in a description string, words of its name may read as style options
 		font = pango.FontDescription(str(self.font_size))
 		font.set_family(font_name)
@@ -234,16 +236,21 @@ class FontViewer(object):
 			self.preview_scroll.get_child().check_resize()
 			adjustment.value = max(0, min(anchor.allocation.y - anchor_offset, adjustment.upper - adjustment.page_size))
 	
-	def refresh_previews(self):
-		"""Queue the outdated previews for update, those in view first"""
-		def refresh_order(font_name):
-			return (not self.is_in_view(self.font_widgets[font_name][2]), font_name)
-		
-		outdated = [font_name for font_name, (name_label, sample_label, evbox) in self.font_widgets.items()
-			if sample_label.get_text() != self.sample_text or sample_label.font_size != self.font_size]
-		not_yet_created = [font_name for font_name in self.preview_render_queue if font_name not in self.font_widgets]
-		self.preview_render_queue = sorted(outdated, key=refresh_order) + not_yet_created
-		self.schedule_rendering()
+	def is_outdated(self, font_name):
+		"""Whether an existing preview lags behind the current sample text or size"""
+		sample_label = self.font_widgets[font_name][1]
+		return sample_label.get_text() != self.preview_text or sample_label.font_size != self.font_size
+	
+	def render_priority(self, font_name):
+		"""Sort key: previews in view top to bottom, then the others by their distance from the view"""
+		widget = self.font_widgets[font_name][2]
+		area = widget.allocation
+		if self.is_in_view(widget):
+			return (0, area.y)
+		adjustment = self.preview_scroll.get_vadjustment()
+		above = adjustment.value - (area.y + area.height)
+		below = area.y - (adjustment.value + adjustment.page_size)
+		return (1 + max(above, below), area.y)
 	
 	def create_font_preview(self, font_name):
 		"""Add preview widgets for a single font at the correct alphabetical position"""
@@ -309,7 +316,7 @@ class FontViewer(object):
 		size = max(FontSizeMin, min(FontSizeMax, self.font_size + direction * FontSizeStep))
 		if size != self.font_size:
 			self.font_size = size
-			self.refresh_previews()
+			self.schedule_rendering()
 	
 	def on_key_press(self, widget, event):
 		"""Zoom on Ctrl+Plus/Minus"""
@@ -467,7 +474,8 @@ class FontViewer(object):
 	def delayed_preview_update(self):
 		"""Called after delay to update preview text"""
 		self.update_timer = None
-		self.refresh_previews()
+		self.preview_text = self.sample_text
+		self.schedule_rendering()
 		return False  # Don't repeat timer
 
 def main():

@@ -140,11 +140,10 @@ class FontViewer(object):
 		preview_scroll.add_with_viewport(preview_vbox_evb)
 		preview_vbox_evb.add(self.preview_vbox)
 		
-		hpaned.pack1(preview_scroll, True, True)
+		preview_column = gtk.VBox(False, 5)
+		preview_column.pack_start(preview_scroll, True, True, 0)
 		
-		main_vbox.pack_start(hpaned, True, True, 0)
-		
-		# Sample text entry at bottom
+		# Sample text entry below the preview
 		text_hbox = gtk.HBox(False, 5)
 		text_label = gtk.Label("Sample text:")
 		text_hbox.pack_start(text_label, False, False, 0)
@@ -153,7 +152,10 @@ class FontViewer(object):
 		self.text_entry.connect("changed", self.on_text_changed)
 		text_hbox.pack_start(self.text_entry, True, True, 0)
 		
-		main_vbox.pack_start(text_hbox, False, False, 0)
+		preview_column.pack_start(text_hbox, False, False, 0)
+		hpaned.pack1(preview_column, True, True)
+		
+		main_vbox.pack_start(hpaned, True, True, 0)
 		
 		self.window.add(main_vbox)
 		

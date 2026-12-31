@@ -416,11 +416,11 @@ class FontViewer(object):
 	
 	def get_font_files(self, font_name):
 		"""Paths of all the files of a font family"""
-		files = {}  # family name -> paths
+		files = {}  # family name -> paths, a variable font being listed once per named instance
 		for line in subprocess.check_output(["fc-list", "--format", "%{family}\t%{file}\n"]).splitlines():
 			families, path = line.split("\t", 1)
 			for family in families.split(","):
-				files.setdefault(family, []).append(path)
+				files.setdefault(family, set()).add(path)
 		if font_name not in files:
 			# a generic name like "Sans" has no files of its own: take the family standing in for it
 			font = pango.FontDescription()

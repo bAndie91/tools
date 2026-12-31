@@ -77,6 +77,7 @@ class FontViewer(object):
 		self.preview_render_queue = []
 		self.render_scheduler = None
 		self.zoom_timer = None
+		self.quick_searching = False
 		self.family_files = None  # family name -> paths of its files, read when first needed
 		
 		# Get all available fonts
@@ -174,6 +175,9 @@ class FontViewer(object):
 		# the function returns False for a matching row
 		self.font_tree.set_search_equal_func(lambda model, column, key, row_iter:
 			key.lower() not in model.get_value(row_iter, column).lower())
+		# quick search only moves the focus frame: GTK's selection changes are vetoed while it lasts
+		self.font_tree.get_selection().set_select_function(lambda *args: not self.quick_searching)
+		self.font_tree.set_search_position_func(self.on_quick_search_start)
 		
 		list_scroll.add(self.font_tree)
 		list_vbox.pack_start(list_scroll, True, True, 0)
@@ -685,6 +689,37 @@ class FontViewer(object):
 			return False
 		self.toggle_fonts_rendered([self.font_store[path][1]])
 		return True
+	
+	def on_quick_search_start(self, tree, search_box, *args):
+		"""GTK calls this to have the quick search box placed, just before showing it"""
+		self.quick_searching = True
+		if not hasattr(search_box, "end_handler"):
+			search_box.end_handler = search_box.connect("hide", self.on_quick_search_end)
+			search_box.connect("event", self.on_quick_search_box_event)
+		
+		# GTK's default place: under the bottom right corner of the list
+		search_box.realize()
+		width, height = search_box.size_request()
+		x, y = tree.window.get_origin()
+		tree_width, tree_height = tree.window.get_size()
+		screen = tree.get_screen()
+		search_box.move(
+			max(0, min(x + tree_width, screen.get_width()) - width),
+			min(y + tree_height, screen.get_height() - height))
+	
+	def on_quick_search_end(self, search_box):
+		self.quick_searching = False
+	
+	def on_quick_search_box_event(self, search_box, event):
+		"""Handle a click on the list made while the box is open like any other click on the list"""
+		# GTK would pass it to the list's default handler only, bypassing on_list_button_press
+		if event.type != gtk.gdk.BUTTON_PRESS or event.window != self.font_tree.get_bin_window():
+			return False
+		escape = gtk.gdk.Event(gtk.gdk.KEY_PRESS)  # have GTK close the box as on the Escape key
+		escape.window = search_box.window
+		escape.keyval = gtk.keysyms.Escape
+		search_box.event(escape)
+		return self.on_list_button_press(self.font_tree, event)
 	
 	def invert_selection(self):
 		"""Select the unselected rows of the list and unselect the selected ones"""

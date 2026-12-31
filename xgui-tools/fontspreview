@@ -1,8 +1,6 @@
 #!/usr/bin/env python2
 # -*- coding: utf-8 -*-
 
-# TODO zoom +/- preview font size
-
 import pygtk
 pygtk.require('2.0')
 import gtk
@@ -14,6 +12,12 @@ White = gtk.gdk.color_parse("white")
 Yellow = gtk.gdk.color_parse("#FFFF99")  # Sticker yellow
 Red = gtk.gdk.color_parse("#FF0000")
 
+# Preview font size limits (points)
+FontSizeDefault = 18
+FontSizeStep = 2
+FontSizeMin = 6
+FontSizeMax = 96
+
 
 class FontViewer(object):
 	def __init__(self):
@@ -21,7 +25,9 @@ class FontViewer(object):
 		self.window.set_title("Typeface Preview")
 		self.window.set_default_size(1300, 700)
 		self.window.connect("destroy", gtk.main_quit)
+		self.window.connect("key-press-event", self.on_key_press)
 		
+		self.font_size = FontSizeDefault
 		self.preview_render_queue = []
 		self.render_scheduler = None
 		
@@ -112,6 +118,7 @@ class FontViewer(object):
 		# Right side - preview area
 		self.preview_scroll = preview_scroll = gtk.ScrolledWindow()
 		preview_scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
+		preview_scroll.connect("scroll-event", self.on_preview_scroll)
 		
 		self.preview_vbox = gtk.VBox(False, 10)
 		self.preview_vbox.set_border_width(10)
@@ -189,7 +196,7 @@ class FontViewer(object):
 		if self.preview_render_queue:
 			font_name = self.preview_render_queue.pop(0)
 			if font_name in self.font_widgets:
-				self.font_widgets[font_name][1].set_text(self.sample_text)
+				self.update_font_preview(font_name)
 			else:
 				self.create_font_preview(font_name)
 		
@@ -198,19 +205,39 @@ class FontViewer(object):
 		self.render_scheduler = None
 		return False
 	
+	def render_sample(self, font_name, sample_label):
+		"""Show the current sample text at the current size in the given font"""
+		sample_label.set_text(self.sample_text)
+		sample_label.modify_font(pango.FontDescription("%s %d" % (font_name, self.font_size)))
+		sample_label.font_size = self.font_size
+	
+	def is_in_view(self, widget):
+		"""Whether a preview widget is at least partly visible in the preview pane"""
+		adjustment = self.preview_scroll.get_vadjustment()
+		area = widget.allocation
+		return area.y < adjustment.value + adjustment.page_size and area.y + area.height > adjustment.value
+	
+	def update_font_preview(self, font_name):
+		"""Update an existing preview, holding the topmost visible one at its place on screen"""
+		adjustment = self.preview_scroll.get_vadjustment()
+		visible = [evbox for name_label, sample_label, evbox in self.font_widgets.values() if self.is_in_view(evbox)]
+		anchor = min(visible, key=lambda evbox: evbox.allocation.y) if visible else None
+		anchor_offset = anchor.allocation.y - adjustment.value if anchor is not None else 0
+		
+		self.render_sample(font_name, self.font_widgets[font_name][1])
+		
+		if anchor is not None:
+			# lay out right away to learn where the anchor got to
+			self.preview_scroll.get_child().check_resize()
+			adjustment.value = max(0, min(anchor.allocation.y - anchor_offset, adjustment.upper - adjustment.page_size))
+	
 	def refresh_previews(self):
 		"""Queue the outdated previews for update, those in view first"""
-		adjustment = self.preview_scroll.get_vadjustment()
-		view_top = adjustment.value
-		view_bottom = view_top + adjustment.page_size
-		
 		def refresh_order(font_name):
-			area = self.font_widgets[font_name][2].allocation
-			in_view = area.y < view_bottom and area.y + area.height > view_top
-			return (not in_view, font_name)
+			return (not self.is_in_view(self.font_widgets[font_name][2]), font_name)
 		
 		outdated = [font_name for font_name, (name_label, sample_label, evbox) in self.font_widgets.items()
-			if sample_label.get_text() != self.sample_text]
+			if sample_label.get_text() != self.sample_text or sample_label.font_size != self.font_size]
 		not_yet_created = [font_name for font_name in self.preview_render_queue if font_name not in self.font_widgets]
 		self.preview_render_queue = sorted(outdated, key=refresh_order) + not_yet_created
 		self.schedule_rendering()
@@ -241,9 +268,9 @@ class FontViewer(object):
 		vbox.pack_start(name_label, False, False, 0)
 		
 		# Sample text in that font
-		sample_label = gtk.Label(self.sample_text)
+		sample_label = gtk.Label()
 		sample_label.set_alignment(0, 0.5)
-		sample_label.modify_font(pango.FontDescription(font_name + " 18"))
+		self.render_sample(font_name, sample_label)
 		vbox.pack_start(sample_label, False, False, 0)
 		
 		eventbox.add(vbox)
@@ -273,6 +300,35 @@ class FontViewer(object):
 			name_label, sample_label, eventbox = self.font_widgets[font_name]
 			self.preview_vbox.remove(eventbox)
 			del self.font_widgets[font_name]
+	
+	def zoom(self, direction):
+		"""Grow (direction=1) or shrink (direction=-1) the preview font size"""
+		size = max(FontSizeMin, min(FontSizeMax, self.font_size + direction * FontSizeStep))
+		if size != self.font_size:
+			self.font_size = size
+			self.refresh_previews()
+	
+	def on_key_press(self, widget, event):
+		"""Zoom on Ctrl+Plus/Minus"""
+		if event.state & gtk.gdk.CONTROL_MASK:
+			# "equal" is the unshifted "plus" key on many layouts
+			if event.keyval in (gtk.keysyms.plus, gtk.keysyms.equal, gtk.keysyms.KP_Add):
+				self.zoom(1)
+				return True
+			if event.keyval in (gtk.keysyms.minus, gtk.keysyms.KP_Subtract):
+				self.zoom(-1)
+				return True
+		return False
+	
+	def on_preview_scroll(self, widget, event):
+		"""Zoom on Ctrl+mouse wheel, scroll otherwise"""
+		if event.state & gtk.gdk.CONTROL_MASK:
+			if event.direction == gtk.gdk.SCROLL_UP:
+				self.zoom(1)
+			elif event.direction == gtk.gdk.SCROLL_DOWN:
+				self.zoom(-1)
+			return True
+		return False
 	
 	def on_preview_clicked(self, widget, event, font_name):
 		"""Handle click/ctrl+click on preview labels"""

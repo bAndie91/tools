@@ -133,15 +133,24 @@ class FontViewer(object):
 		buttons = gtk.Table(2, 2, True)
 		buttons.set_row_spacings(5)
 		buttons.set_col_spacings(5)
-		for row, column, label, tooltip, handler in (
-			(0, 0, "Render listed", "Render all listed fonts in the preview", self.on_render_listed),
-			(0, 1, "Hide listed", "Hide all listed fonts from the preview", self.on_hide_listed),
-			(1, 0, "Hide unlisted", "Hide the fonts the filter leaves out of the list", self.on_hide_unlisted),
-			(1, 1, "Hide marked", "Hide the fonts marked with a red border in the preview", self.on_hide_marked),
+		self.counting_buttons = []  # (button, label of its count, function returning the fonts counted)
+		for row, column, label, tooltip, handler, get_counted in (
+			(0, 0, "Render listed", "Render all listed fonts in the preview",
+				self.on_render_listed, self.get_listed_fonts),
+			(0, 1, "Hide listed", "Hide all listed fonts from the preview",
+				self.on_hide_listed, self.get_listed_fonts),
+			(1, 0, "Hide unlisted", "Hide the fonts the filter leaves out of the list",
+				self.on_hide_unlisted, self.get_unlisted_fonts),
+			(1, 1, "Hide marked", "Hide the fonts marked with a red border in the preview",
+				self.on_hide_marked, self.get_rendered_marked_fonts),
 		):
 			button = gtk.Button()
 			centered = gtk.Alignment(0.5, 0.5, 0, 0)
-			centered.add(make_label(label))
+			content = make_label(label)
+			count_label = gtk.Label()
+			content.pack_start(count_label, False, False, 0)
+			self.counting_buttons.append((button, count_label, get_counted))
+			centered.add(content)
 			button.add(centered)
 			button.set_tooltip_text(tooltip)
 			button.connect("clicked", handler)
@@ -248,6 +257,22 @@ class FontViewer(object):
 			row = self.font_store.append([self.font_rendered[font], font])
 			if font in selected:
 				self.font_tree.get_selection().select_iter(row)
+		self.update_button_counts()
+	
+	def get_unlisted_fonts(self):
+		"""The fonts the filter leaves out of the list"""
+		listed = set(self.get_listed_fonts())
+		return [font_name for font_name in self.all_fonts if font_name not in listed]
+	
+	def get_rendered_marked_fonts(self):
+		return [font_name for font_name in self.marked if self.font_rendered[font_name]]
+	
+	def update_button_counts(self):
+		"""Show how many fonts each button of the list column is about"""
+		for button, count_label, get_counted in self.counting_buttons:
+			count = len(get_counted())
+			count_label.set_text(" (%d)" % count)
+			button.set_sensitive(count > 0)
 	
 	def get_selected_fonts(self):
 		"""The fonts whose rows are selected in the list"""
@@ -452,6 +477,7 @@ class FontViewer(object):
 			
 			# Update colors
 			self.update_preview_colors(widget, font_name)
+			self.update_button_counts()
 		
 		return True
 	
@@ -765,6 +791,7 @@ class FontViewer(object):
 		
 		for row in self.font_store:
 			row[0] = self.font_rendered[row[1]]
+		self.update_button_counts()
 	
 	def toggle_fonts_rendered(self, font_names):
 		"""Render the hidden ones of the given fonts and hide the rendered ones"""
@@ -782,11 +809,11 @@ class FontViewer(object):
 	
 	def on_hide_unlisted(self, widget):
 		"""Hide all unlisted fonts"""
-		self.set_fonts_rendered(set(self.all_fonts) - set(self.get_listed_fonts()), False)
+		self.set_fonts_rendered(self.get_unlisted_fonts(), False)
 	
 	def on_hide_marked(self, widget):
 		"""Hide all marked fonts"""
-		self.set_fonts_rendered(self.marked, False)
+		self.set_fonts_rendered(self.get_rendered_marked_fonts(), False)
 	
 	def on_text_changed(self, widget):
 		"""Handle sample text changes with delay"""

@@ -1,7 +1,6 @@
 #!/usr/bin/env python2
 # -*- coding: utf-8 -*-
 
-# TODO update sample text rendering on the font preview labels asynchronously as well
 # TODO zoom +/- preview font size
 
 import pygtk
@@ -111,7 +110,7 @@ class FontViewer(object):
 		hpaned.pack2(list_scroll, False, True)
 		
 		# Right side - preview area
-		preview_scroll = gtk.ScrolledWindow()
+		self.preview_scroll = preview_scroll = gtk.ScrolledWindow()
 		preview_scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 		
 		self.preview_vbox = gtk.VBox(False, 10)
@@ -178,16 +177,46 @@ class FontViewer(object):
 	def add_font_preview(self, font_name):
 		# add new rendering job to the queue
 		self.preview_render_queue.append(font_name)
-		if self.render_scheduler is None:
-			self.render_scheduler = glib.timeout_add(10, lambda *X: self.add_font_preview_cb(), priority=glib.PRIORITY_DEFAULT_IDLE)
+		self.schedule_rendering()
 	
-	def add_font_preview_cb(self):
-		"""Add preview widgets for a single font at the correct alphabetical position"""
-		if len(self.preview_render_queue) == 0:
-			self.render_scheduler = None
-			return False
-		font_name = self.preview_render_queue.pop(0)
+	def schedule_rendering(self):
+		"""Ensure the render queue is being processed in the background"""
+		if self.render_scheduler is None:
+			self.render_scheduler = glib.timeout_add(10, lambda *X: self.render_next_preview_cb(), priority=glib.PRIORITY_DEFAULT_IDLE)
+	
+	def render_next_preview_cb(self):
+		"""Take one font off the render queue: create its preview or update the existing one"""
+		if self.preview_render_queue:
+			font_name = self.preview_render_queue.pop(0)
+			if font_name in self.font_widgets:
+				self.font_widgets[font_name][1].set_text(self.sample_text)
+			else:
+				self.create_font_preview(font_name)
 		
+		if self.preview_render_queue:
+			return True
+		self.render_scheduler = None
+		return False
+	
+	def refresh_previews(self):
+		"""Queue the outdated previews for update, those in view first"""
+		adjustment = self.preview_scroll.get_vadjustment()
+		view_top = adjustment.value
+		view_bottom = view_top + adjustment.page_size
+		
+		def refresh_order(font_name):
+			area = self.font_widgets[font_name][2].allocation
+			in_view = area.y < view_bottom and area.y + area.height > view_top
+			return (not in_view, font_name)
+		
+		outdated = [font_name for font_name, (name_label, sample_label, evbox) in self.font_widgets.items()
+			if sample_label.get_text() != self.sample_text]
+		not_yet_created = [font_name for font_name in self.preview_render_queue if font_name not in self.font_widgets]
+		self.preview_render_queue = sorted(outdated, key=refresh_order) + not_yet_created
+		self.schedule_rendering()
+	
+	def create_font_preview(self, font_name):
+		"""Add preview widgets for a single font at the correct alphabetical position"""
 		# Find the correct position to insert (alphabetically)
 		insert_pos = 0
 		for existing_font in sorted(self.font_widgets.keys()):
@@ -235,13 +264,6 @@ class FontViewer(object):
 		
 		# Show the new widgets
 		eventbox.show_all()
-		
-		# schedule the next rendering job
-		if len(self.preview_render_queue) == 0:
-			self.render_scheduler = None
-			return False
-		else:
-			return True
 	
 	def remove_font_preview(self, font_name):
 		"""Remove preview widgets for a single font"""
@@ -385,11 +407,8 @@ class FontViewer(object):
 	
 	def delayed_preview_update(self):
 		"""Called after delay to update preview text"""
-		# Update text in all existing sample labels
-		for font_name, (name_label, sample_label, evbox) in self.font_widgets.items():
-			sample_label.set_text(self.sample_text)
-		
 		self.update_timer = None
+		self.refresh_previews()
 		return False  # Don't repeat timer
 
 def main():

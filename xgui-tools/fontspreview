@@ -59,7 +59,7 @@ def make_label(text):
 			label = gtk.Label(part)
 			if part in WordColors:
 				frame, background = WordColors[part]
-				label.set_padding(3, 2)
+				label.set_padding(2, 0)
 				label.connect("expose-event", paint_word_box, frame, background)
 				if background is not None:
 					# stay readable on it when the menu item or button is hovered

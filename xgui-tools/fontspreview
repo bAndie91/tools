@@ -117,6 +117,7 @@ class FontViewer(object):
 		toggle_renderer.connect("toggled", self.on_font_toggled)
 		toggle_col = gtk.TreeViewColumn("Render", toggle_renderer, active=0)
 		self.font_tree.append_column(toggle_col)
+		self.render_column = toggle_col
 		
 		# Font name column
 		text_renderer = gtk.CellRendererText()
@@ -540,10 +541,17 @@ class FontViewer(object):
 		], button, time)
 	
 	def on_list_button_press(self, tree, event):
-		"""Open the menu on right click, keeping the selection if the clicked row is part of it"""
-		if event.type != gtk.gdk.BUTTON_PRESS or event.button != 3 or event.window != tree.get_bin_window():
+		"""Toggle a clicked checkbox, or open the menu on right click"""
+		if event.window != tree.get_bin_window():
 			return False
 		hit = tree.get_path_at_pos(int(event.x), int(event.y))
+		if event.button == 1 and hit is not None and hit[1] == self.render_column:
+			# handled here as a whole, so the selection is left alone
+			if event.type == gtk.gdk.BUTTON_PRESS:
+				self.toggle_fonts_rendered([self.font_store[hit[0]][1]])
+			return True
+		if event.type != gtk.gdk.BUTTON_PRESS or event.button != 3:
+			return False
 		if hit is not None and not tree.get_selection().path_is_selected(hit[0]):
 			tree.set_cursor(hit[0])  # selects only this row
 		tree.grab_focus()

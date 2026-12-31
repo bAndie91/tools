@@ -14,10 +14,12 @@ import pango
 #  selected           the font's row is selected in the list
 #  highlighted        yellow background in the preview
 #  marked             red border in the preview
+#  inactive filter    keeps its text but lists every font, until it is edited
 
 White = gtk.gdk.color_parse("white")
 Yellow = gtk.gdk.color_parse("#FFFF99")  # Sticker yellow
 Red = gtk.gdk.color_parse("#FF0000")
+InactiveGray = gtk.gdk.color_parse("#D0D0D0")
 
 # Preview font size limits (points)
 FontSizeDefault = 18
@@ -35,6 +37,7 @@ class FontViewer(object):
 		self.window.connect("key-press-event", self.on_key_press)
 		
 		self.font_size = FontSizeDefault
+		self.filter_active = True
 		self.preview_render_queue = []
 		self.render_scheduler = None
 		
@@ -171,7 +174,7 @@ class FontViewer(object):
 	
 	def get_listed_fonts(self):
 		"""The fonts matching the current filter"""
-		filter_text = self.filter_entry.get_text().lower()
+		filter_text = self.filter_entry.get_text().lower() if self.filter_active else ""
 		if not filter_text:
 			return self.all_fonts
 		return [f for f in self.all_fonts if filter_text in f.lower()]
@@ -291,6 +294,7 @@ class FontViewer(object):
 		name_label.set_markup("<span foreground=\"grey\">%s</span>" % glib.markup_escape_text(font_name))
 		name_label.set_alignment(0, 0.5)
 		name_label.set_selectable(True)
+		name_label.connect("button-press-event", self.on_name_clicked, font_name)
 		vbox.pack_start(name_label, False, False, 0)
 		
 		# Sample text in that font
@@ -357,8 +361,10 @@ class FontViewer(object):
 		return False
 	
 	def on_preview_clicked(self, widget, event, font_name):
-		"""Toggle the highlight (click) or the mark (Ctrl+click) of a preview"""
-		if event.button == 1:  # Left click
+		"""Toggle the highlight (click) or the mark (Ctrl+click) of a preview, or open its menu"""
+		if event.button == 3 and event.type == gtk.gdk.BUTTON_PRESS:
+			self.popup_preview_menu(font_name, event.button, event.time)
+		elif event.button == 1:  # Left click
 			if event.state & gtk.gdk.CONTROL_MASK:
 				# Ctrl+Click - toggle the mark
 				if font_name in self.marked:
@@ -376,6 +382,32 @@ class FontViewer(object):
 			self.update_preview_colors(widget, font_name)
 		
 		return True
+	
+	def on_name_clicked(self, label, event, font_name):
+		"""Open the preview menu on the selectable font name too, in place of the label's own one"""
+		if event.button != 3:
+			return False  # leave text selection to the label
+		return self.on_preview_clicked(label, event, font_name)
+	
+	def popup_preview_menu(self, font_name, button, time):
+		"""Context menu of a font's preview"""
+		self.popup_menu([
+			("Focus in list", lambda: self.focus_in_list(font_name), True),
+		], button, time)
+	
+	def focus_in_list(self, font_name):
+		"""Put the focus frame on the font's row and scroll there, leaving the selection alone"""
+		if font_name not in self.get_listed_fonts():
+			self.set_filter_active(False)
+		path, = [row.path for row in self.font_store if row[1] == font_name]
+		selection = self.font_tree.get_selection()
+		model, selected_paths = selection.get_selected_rows()
+		self.font_tree.set_cursor(path)  # selects the row too, hence the restoring
+		selection.unselect_all()
+		for selected_path in selected_paths:
+			selection.select_path(selected_path)
+		self.font_tree.scroll_to_cell(path, use_align=True, row_align=0.5)
+		self.font_tree.grab_focus()
 	
 	def update_preview_colors(self, eventbox, font_name):
 		"""Color the background and border according to the highlight and the mark"""
@@ -479,7 +511,15 @@ class FontViewer(object):
 				selection.select_iter(row.iter)
 	
 	def on_filter_changed(self, widget):
-		"""Handle filter text changes"""
+		"""Handle filter text changes, an edit activates the filter"""
+		self.set_filter_active(True)
+	
+	def set_filter_active(self, active):
+		"""Apply or stop applying the filter text, showing which is the case"""
+		self.filter_active = active
+		self.filter_entry.modify_base(gtk.STATE_NORMAL, None if active else InactiveGray)
+		self.filter_entry.modify_font(None if active else pango.FontDescription("italic"))
+		self.filter_entry.set_tooltip_text(None if active else "Inactive filter, edit it to apply it again")
 		self.update_font_list()
 	
 	def set_fonts_shown(self, font_names, shown):

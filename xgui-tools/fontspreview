@@ -1,6 +1,7 @@
 #!/usr/bin/env python2
 # -*- coding: utf-8 -*-
 
+import subprocess
 import pygtk
 pygtk.require('2.0')
 import gtk
@@ -395,6 +396,7 @@ class FontViewer(object):
 		self.popup_menu([
 			("Focus in list", lambda: self.focus_in_list(font_name), True),
 			("Select all highlighted", lambda: self.select_fonts(highlighted), bool(highlighted)),
+			("Open font files", lambda: self.open_font_files(font_name), True),
 		], button, time)
 	
 	def get_shown_highlighted_fonts(self):
@@ -408,6 +410,35 @@ class FontViewer(object):
 		for row in self.font_store:
 			if row[1] in font_names:
 				selection.select_iter(row.iter)
+	
+	def get_font_files(self, font_name):
+		"""Paths of all the files of a font family"""
+		files = {}  # family name -> paths
+		for line in subprocess.check_output(["fc-list", "--format", "%{family}\t%{file}\n"]).splitlines():
+			families, path = line.split("\t", 1)
+			for family in families.split(","):
+				files.setdefault(family, []).append(path)
+		if font_name not in files:
+			# a generic name like "Sans" has no files of its own: take the family standing in for it
+			font = pango.FontDescription()
+			font.set_family(font_name)
+			font_name = self.window.get_pango_context().load_font(font).describe().get_family()
+		return sorted(files.get(font_name, []))
+	
+	def open_font_files(self, font_name):
+		"""Open the files of a font, all passed to a single xmimeopen"""
+		try:
+			files = self.get_font_files(font_name)
+			if not files:
+				raise OSError("no font file found")
+			glib.spawn_async(["xmimeopen"] + files, flags=glib.SPAWN_SEARCH_PATH)
+		except (OSError, subprocess.CalledProcessError, glib.GError) as error:
+			self.show_error("Cannot open the files of %s: %s" % (font_name, error))
+	
+	def show_error(self, message):
+		dialog = gtk.MessageDialog(self.window, gtk.DIALOG_DESTROY_WITH_PARENT, gtk.MESSAGE_ERROR, gtk.BUTTONS_CLOSE, message)
+		dialog.connect("response", lambda widget, response: widget.destroy())
+		dialog.show()
 	
 	def focus_in_list(self, font_name):
 		"""Put the focus frame on the font's row and scroll there, leaving the selection alone"""

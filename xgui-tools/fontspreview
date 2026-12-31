@@ -8,6 +8,13 @@ import gtk.gdk
 import glib
 import pango
 
+# Terms used throughout:
+#  listed / unlisted  the font matches the filter or not: it is or is not in the font list
+#  shown / hidden     the font is checked or unchecked: it is or is not in the preview
+#  selected           the font's row is selected in the list
+#  highlighted        yellow background in the preview
+#  marked             red border in the preview
+
 White = gtk.gdk.color_parse("white")
 Yellow = gtk.gdk.color_parse("#FFFF99")  # Sticker yellow
 Red = gtk.gdk.color_parse("#FF0000")
@@ -38,8 +45,8 @@ class FontViewer(object):
 			self.all_fonts.append(family.get_name())
 		self.all_fonts.sort()
 		
-		# Track which fonts are checked
-		self.font_checked = {font: True for font in self.all_fonts}
+		# Which fonts are shown, ie. checked
+		self.font_shown = {font: True for font in self.all_fonts}
 		
 		# Timer for delayed preview update
 		self.update_timer = None
@@ -48,9 +55,9 @@ class FontViewer(object):
 		# Map to track preview widgets for each font
 		self.font_widgets = {}  # font_name -> (name_label, sample_label, eventbox)
 		
-		# Track selection states
-		self.yellow_marked = set()  # Fonts marked with yellow (for review)
-		self.red_marked = set()	 # Fonts marked with red border (to hide)
+		# Highlights and marks set in the preview
+		self.highlighted = set()  # to be reviewed
+		self.marked = set()  # to be hidden
 		
 		# Create UI
 		self.create_ui()
@@ -158,25 +165,25 @@ class FontViewer(object):
 		self.preview_text = new
 		self.text_entry.set_text(new)
 	
-	def get_filtered_fonts(self):
-		"""Get list of fonts matching current filter"""
+	def get_listed_fonts(self):
+		"""The fonts matching the current filter"""
 		filter_text = self.filter_entry.get_text().lower()
 		if not filter_text:
 			return self.all_fonts
 		return [f for f in self.all_fonts if filter_text in f.lower()]
 	
 	def update_font_list(self):
-		"""Update the font list based on filter"""
+		"""List the fonts matching the filter"""
 		self.font_store.clear()
-		filtered = self.get_filtered_fonts()
-		for font in filtered:
-			self.font_store.append([self.font_checked[font], font])
+		listed = self.get_listed_fonts()
+		for font in listed:
+			self.font_store.append([self.font_shown[font], font])
 	
 	def update_preview(self):
 		"""Initial setup of preview pane - only called once at startup"""
-		# Add labels for initially checked fonts
+		# Add previews of the initially shown fonts
 		for font_name in sorted(self.all_fonts):
-			if self.font_checked[font_name]:
+			if self.font_shown[font_name]:
 				self.add_font_preview(font_name)
 		
 		self.preview_vbox.show_all()
@@ -287,7 +294,7 @@ class FontViewer(object):
 		eventbox.connect("button-press-event", self.on_preview_clicked, font_name)
 		eventbox.set_events(gtk.gdk.BUTTON_PRESS_MASK)
 		
-		# Apply existing marking if any
+		# Apply the existing highlight and mark
 		self.update_preview_colors(eventbox, font_name)
 		
 		# Add to preview vbox
@@ -339,20 +346,20 @@ class FontViewer(object):
 		return False
 	
 	def on_preview_clicked(self, widget, event, font_name):
-		"""Handle click/ctrl+click on preview labels"""
+		"""Toggle the highlight (click) or the mark (Ctrl+click) of a preview"""
 		if event.button == 1:  # Left click
 			if event.state & gtk.gdk.CONTROL_MASK:
-				# Ctrl+Click - toggle red marking
-				if font_name in self.red_marked:
-					self.red_marked.remove(font_name)
+				# Ctrl+Click - toggle the mark
+				if font_name in self.marked:
+					self.marked.remove(font_name)
 				else:
-					self.red_marked.add(font_name)
+					self.marked.add(font_name)
 			else:
-				# Regular click - toggle yellow marking
-				if font_name in self.yellow_marked:
-					self.yellow_marked.remove(font_name)
+				# Regular click - toggle the highlight
+				if font_name in self.highlighted:
+					self.highlighted.remove(font_name)
 				else:
-					self.yellow_marked.add(font_name)
+					self.highlighted.add(font_name)
 			
 			# Update colors
 			self.update_preview_colors(widget, font_name)
@@ -360,17 +367,17 @@ class FontViewer(object):
 		return True
 	
 	def update_preview_colors(self, eventbox, font_name):
-		"""Update background and border colors based on marking state"""
+		"""Color the background and border according to the highlight and the mark"""
 		# Determine colors
 		bg_color = White
 		border_width = 3
 		border_color = White
 		
-		if font_name in self.yellow_marked:
+		if font_name in self.highlighted:
 			bg_color = Yellow
 			border_color = Yellow
 		
-		if font_name in self.red_marked:
+		if font_name in self.marked:
 			border_color = Red
 		
 		# Get the original child (label)
@@ -411,10 +418,10 @@ class FontViewer(object):
 	
 	def on_uncheck_marked(self, widget):
 		"""Uncheck all marked fonts"""
-		fonts_to_hide = list(self.red_marked)
+		fonts_to_hide = list(self.marked)
 		for font_name in fonts_to_hide:
-			if self.font_checked[font_name]:
-				self.font_checked[font_name] = False
+			if self.font_shown[font_name]:
+				self.font_shown[font_name] = False
 				self.remove_font_preview(font_name)
 		
 		# Update the font list to reflect unchecked state
@@ -431,7 +438,7 @@ class FontViewer(object):
 		current = self.font_store.get_value(iter, 0)
 		
 		# Toggle state
-		self.font_checked[font_name] = not current
+		self.font_shown[font_name] = not current
 		self.font_store.set_value(iter, 0, not current)
 		
 		# Add or remove just this font's preview
@@ -442,20 +449,20 @@ class FontViewer(object):
 	
 	def on_check_listed(self, widget):
 		"""Check all listed fonts"""
-		filtered = self.get_filtered_fonts()
-		for font in filtered:
-			if not self.font_checked[font]:  # Only process if currently unchecked
-				self.font_checked[font] = True
+		listed = self.get_listed_fonts()
+		for font in listed:
+			if not self.font_shown[font]:  # Only process if currently unchecked
+				self.font_shown[font] = True
 				self.add_font_preview(font)
 		
 		self.update_font_list()
 	
 	def on_uncheck_listed(self, widget):
 		"""Uncheck all listed fonts"""
-		filtered = self.get_filtered_fonts()
-		for font in filtered:
-			if self.font_checked[font]:  # Only process if currently checked
-				self.font_checked[font] = False
+		listed = self.get_listed_fonts()
+		for font in listed:
+			if self.font_shown[font]:  # Only process if currently checked
+				self.font_shown[font] = False
 				self.remove_font_preview(font)
 		
 		self.update_font_list()

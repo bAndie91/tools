@@ -59,41 +59,37 @@ class FontViewer(object):
 		main_vbox = gtk.VBox(False, 5)
 		main_vbox.set_border_width(5)
 		
-		# Top controls
-		controls_hbox = gtk.HBox(False, 5)
+		# HPaned for font list and preview
+		hpaned = gtk.HPaned()
+		hpaned.set_position(1000)
 		
-		# Filter entry
-		filter_label = gtk.Label("Filter:")
-		controls_hbox.pack_start(filter_label, False, False, 0)
+		# Right side - the list column: filter, its buttons, font list with checkboxes
+		list_vbox = gtk.VBox(False, 5)
+		
+		filter_hbox = gtk.HBox(False, 5)
+		filter_hbox.pack_start(gtk.Label("Filter:"), False, False, 0)
 		
 		self.filter_entry = gtk.Entry()
 		self.filter_entry.connect("changed", self.on_filter_changed)
 		self.filter_entry.set_icon_from_stock(1, gtk.STOCK_CLEAR)
 		self.filter_entry.connect('icon-release', lambda entry, icon_pos, event: entry.set_text(''))
-		controls_hbox.pack_start(self.filter_entry, True, True, 0)
+		filter_hbox.pack_start(self.filter_entry, True, True, 0)
+		list_vbox.pack_start(filter_hbox, False, False, 0)
 		
-		# Check all button
-		check_all_btn = gtk.Button("Check All Displayed")
-		check_all_btn.connect("clicked", self.on_check_all)
-		controls_hbox.pack_start(check_all_btn, False, False, 0)
+		buttons = gtk.Table(2, 2, True)
+		buttons.set_row_spacings(5)
+		buttons.set_col_spacings(5)
+		for row, column, label, tooltip, handler in (
+			(0, 0, "Check listed", "Check all listed fonts, showing them in the preview", self.on_check_listed),
+			(0, 1, "Uncheck listed", "Uncheck all listed fonts, hiding them from the preview", self.on_uncheck_listed),
+			(1, 1, "Uncheck marked", "Uncheck the fonts marked with a red border in the preview", self.on_uncheck_marked),
+		):
+			button = gtk.Button(label)
+			button.set_tooltip_text(tooltip)
+			button.connect("clicked", handler)
+			buttons.attach(button, column, column + 1, row, row + 1)
+		list_vbox.pack_start(buttons, False, False, 0)
 		
-		# Uncheck all button
-		uncheck_all_btn = gtk.Button("Uncheck All Displayed")
-		uncheck_all_btn.connect("clicked", self.on_uncheck_all)
-		controls_hbox.pack_start(uncheck_all_btn, False, False, 0)
-		
-		# Hide red-marked button
-		hide_red_btn = gtk.Button("Hide Red-Marked Fonts")
-		hide_red_btn.connect("clicked", self.on_hide_red_marked)
-		controls_hbox.pack_start(hide_red_btn, False, False, 0)
-		
-		main_vbox.pack_start(controls_hbox, False, False, 0)
-		
-		# HPaned for font list and preview
-		hpaned = gtk.HPaned()
-		hpaned.set_position(1000)
-		
-		# Left side - font list with checkboxes
 		list_scroll = gtk.ScrolledWindow()
 		list_scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 		
@@ -104,7 +100,7 @@ class FontViewer(object):
 		# Checkbox column
 		toggle_renderer = gtk.CellRendererToggle()
 		toggle_renderer.connect("toggled", self.on_font_toggled)
-		toggle_col = gtk.TreeViewColumn("Show", toggle_renderer, active=0)
+		toggle_col = gtk.TreeViewColumn("Shown", toggle_renderer, active=0)
 		self.font_tree.append_column(toggle_col)
 		
 		# Font name column
@@ -114,9 +110,10 @@ class FontViewer(object):
 		self.font_tree.append_column(name_col)
 		
 		list_scroll.add(self.font_tree)
-		hpaned.pack2(list_scroll, False, True)
+		list_vbox.pack_start(list_scroll, True, True, 0)
+		hpaned.pack2(list_vbox, False, False)
 		
-		# Right side - preview area
+		# Left side - preview area
 		self.preview_scroll = preview_scroll = gtk.ScrolledWindow()
 		preview_scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 		preview_scroll.connect("scroll-event", self.on_preview_scroll)
@@ -150,6 +147,7 @@ class FontViewer(object):
 		self.update_preview()
 		
 		self.window.show_all()
+		self.filter_entry.grab_focus()
 	
 	@property
 	def sample_text(self):
@@ -411,8 +409,8 @@ class FontViewer(object):
 		eventbox.inner_box.modify_bg(gtk.STATE_NORMAL, bg_color)
 		eventbox.show_all()
 	
-	def on_hide_red_marked(self, widget):
-		"""Uncheck (hide) all fonts that are red-marked"""
+	def on_uncheck_marked(self, widget):
+		"""Uncheck all marked fonts"""
 		fonts_to_hide = list(self.red_marked)
 		for font_name in fonts_to_hide:
 			if self.font_checked[font_name]:
@@ -442,8 +440,8 @@ class FontViewer(object):
 		else:  # Was checked, now unchecked
 			self.remove_font_preview(font_name)
 	
-	def on_check_all(self, widget):
-		"""Check all displayed fonts"""
+	def on_check_listed(self, widget):
+		"""Check all listed fonts"""
 		filtered = self.get_filtered_fonts()
 		for font in filtered:
 			if not self.font_checked[font]:  # Only process if currently unchecked
@@ -452,8 +450,8 @@ class FontViewer(object):
 		
 		self.update_font_list()
 	
-	def on_uncheck_all(self, widget):
-		"""Uncheck all displayed fonts"""
+	def on_uncheck_listed(self, widget):
+		"""Uncheck all listed fonts"""
 		filtered = self.get_filtered_fonts()
 		for font in filtered:
 			if self.font_checked[font]:  # Only process if currently checked

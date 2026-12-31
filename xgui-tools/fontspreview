@@ -15,7 +15,7 @@ import pango
 #  selected           the font's row is selected in the list
 #  highlighted        yellow background in the preview
 #  marked             red border in the preview
-#  inactive filter    keeps its text but lists every font, until it is edited
+#  inactive filter    keeps its text but lists every font, until edited or applied again
 
 White = gtk.gdk.color_parse("white")
 Yellow = gtk.gdk.color_parse("#FFFF99")  # Sticker yellow
@@ -82,8 +82,10 @@ class FontViewer(object):
 		
 		self.filter_entry = gtk.Entry()
 		self.filter_entry.connect("changed", self.on_filter_changed)
-		self.filter_entry.set_icon_from_stock(1, gtk.STOCK_CLEAR)
-		self.filter_entry.connect('icon-release', lambda entry, icon_pos, event: entry.set_text(''))
+		self.filter_entry.set_icon_from_stock(gtk.ENTRY_ICON_PRIMARY, gtk.STOCK_FIND)
+		self.filter_entry.set_icon_tooltip_text(gtk.ENTRY_ICON_PRIMARY, "Apply the filter")
+		self.filter_entry.set_icon_from_stock(gtk.ENTRY_ICON_SECONDARY, gtk.STOCK_CLEAR)
+		self.filter_entry.connect('icon-release', self.on_filter_icon)
 		filter_hbox.pack_start(self.filter_entry, True, True, 0)
 		list_vbox.pack_start(filter_hbox, False, False, 0)
 		
@@ -582,6 +584,13 @@ class FontViewer(object):
 			else:
 				selection.select_iter(row.iter)
 	
+	def on_filter_icon(self, entry, icon_pos, event):
+		"""Apply the filter on the magnifier icon, clear it on the other one"""
+		if icon_pos == gtk.ENTRY_ICON_PRIMARY:
+			self.set_filter_active(True)
+		else:
+			entry.set_text('')
+	
 	def on_filter_changed(self, widget):
 		"""Handle filter text changes, an edit activates the filter"""
 		self.set_filter_active(True)
@@ -591,7 +600,8 @@ class FontViewer(object):
 		self.filter_active = active
 		self.filter_entry.modify_base(gtk.STATE_NORMAL, None if active else InactiveGray)
 		self.filter_entry.modify_font(None if active else pango.FontDescription("italic"))
-		self.filter_entry.set_tooltip_text(None if active else "Inactive filter, edit it to apply it again")
+		self.filter_entry.set_icon_tooltip_text(gtk.ENTRY_ICON_PRIMARY,
+			"Apply the filter" if active else "Inactive filter: click here or edit the text to apply it")
 		self.update_font_list()
 	
 	def set_fonts_rendered(self, font_names, rendered):

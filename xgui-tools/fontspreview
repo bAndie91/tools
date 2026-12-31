@@ -105,6 +105,8 @@ class FontViewer(object):
 		self.font_tree = gtk.TreeView(self.font_store)
 		self.font_tree.set_headers_visible(True)
 		self.font_tree.get_selection().set_mode(gtk.SELECTION_MULTIPLE)
+		self.font_tree.connect("button-press-event", self.on_list_button_press)
+		self.font_tree.connect("popup-menu", self.on_list_popup_menu)
 		
 		# Checkbox column
 		toggle_renderer = gtk.CellRendererToggle()
@@ -425,6 +427,57 @@ class FontViewer(object):
 		eventbox.inner_box.modify_bg(gtk.STATE_NORMAL, bg_color)
 		eventbox.show_all()
 	
+	def popup_menu(self, items, button, time):
+		"""Show a context menu of (label, action, enabled) items, None standing for a separator"""
+		self.context_menu = menu = gtk.Menu()
+		for item in items:
+			if item is None:
+				menu.append(gtk.SeparatorMenuItem())
+				continue
+			label, action, enabled = item
+			menu_item = gtk.MenuItem(label)
+			menu_item.set_sensitive(enabled)
+			menu_item.connect("activate", lambda widget, action: action(), action)
+			menu.append(menu_item)
+		menu.show_all()
+		menu.popup(None, None, None, button, time)
+	
+	def popup_list_menu(self, button, time):
+		"""Context menu of the font list, acting on the selected rows"""
+		selected = self.get_selected_fonts()
+		self.popup_menu([
+			("Check selected", lambda: self.set_fonts_shown(selected, True), bool(selected)),
+			("Uncheck selected", lambda: self.set_fonts_shown(selected, False), bool(selected)),
+			("Toggle selected", lambda: self.toggle_fonts_shown(selected), bool(selected)),
+			None,
+			("Invert selection", self.invert_selection, True),
+		], button, time)
+	
+	def on_list_button_press(self, tree, event):
+		"""Open the menu on right click, keeping the selection if the clicked row is part of it"""
+		if event.type != gtk.gdk.BUTTON_PRESS or event.button != 3 or event.window != tree.get_bin_window():
+			return False
+		hit = tree.get_path_at_pos(int(event.x), int(event.y))
+		if hit is not None and not tree.get_selection().path_is_selected(hit[0]):
+			tree.set_cursor(hit[0])  # selects only this row
+		tree.grab_focus()
+		self.popup_list_menu(event.button, event.time)
+		return True
+	
+	def on_list_popup_menu(self, tree):
+		"""Open the menu from the keyboard (Menu key or Shift+F10)"""
+		self.popup_list_menu(0, gtk.get_current_event_time())
+		return True
+	
+	def invert_selection(self):
+		"""Select the unselected rows of the list and unselect the selected ones"""
+		selection = self.font_tree.get_selection()
+		for row in self.font_store:
+			if selection.iter_is_selected(row.iter):
+				selection.unselect_iter(row.iter)
+			else:
+				selection.select_iter(row.iter)
+	
 	def on_filter_changed(self, widget):
 		"""Handle filter text changes"""
 		self.update_font_list()
@@ -441,6 +494,12 @@ class FontViewer(object):
 		
 		for row in self.font_store:
 			row[0] = self.font_shown[row[1]]
+	
+	def toggle_fonts_shown(self, font_names):
+		"""Check the unchecked ones of the given fonts and uncheck the checked ones"""
+		unchecked = [font_name for font_name in font_names if not self.font_shown[font_name]]
+		self.set_fonts_shown([font_name for font_name in font_names if self.font_shown[font_name]], False)
+		self.set_fonts_shown(unchecked, True)
 	
 	def on_font_toggled(self, widget, path):
 		"""Handle checkbox toggle"""

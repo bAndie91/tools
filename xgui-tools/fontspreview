@@ -89,6 +89,7 @@ class FontViewer(object):
 		for row, column, label, tooltip, handler in (
 			(0, 0, "Check listed", "Check all listed fonts, showing them in the preview", self.on_check_listed),
 			(0, 1, "Uncheck listed", "Uncheck all listed fonts, hiding them from the preview", self.on_uncheck_listed),
+			(1, 0, "Uncheck unlisted", "Uncheck the fonts the filter leaves out of the list", self.on_uncheck_unlisted),
 			(1, 1, "Uncheck marked", "Uncheck the fonts marked with a red border in the preview", self.on_uncheck_marked),
 		):
 			button = gtk.Button(label)
@@ -416,56 +417,43 @@ class FontViewer(object):
 		eventbox.inner_box.modify_bg(gtk.STATE_NORMAL, bg_color)
 		eventbox.show_all()
 	
-	def on_uncheck_marked(self, widget):
-		"""Uncheck all marked fonts"""
-		fonts_to_hide = list(self.marked)
-		for font_name in fonts_to_hide:
-			if self.font_shown[font_name]:
-				self.font_shown[font_name] = False
-				self.remove_font_preview(font_name)
-		
-		# Update the font list to reflect unchecked state
-		self.update_font_list()
-	
 	def on_filter_changed(self, widget):
 		"""Handle filter text changes"""
 		self.update_font_list()
 	
+	def set_fonts_shown(self, font_names, shown):
+		"""Check or uncheck the given fonts, adding or removing their previews"""
+		for font_name in font_names:
+			if self.font_shown[font_name] != shown:
+				self.font_shown[font_name] = shown
+				if shown:
+					self.add_font_preview(font_name)
+				else:
+					self.remove_font_preview(font_name)
+		
+		for row in self.font_store:
+			row[0] = self.font_shown[row[1]]
+	
 	def on_font_toggled(self, widget, path):
 		"""Handle checkbox toggle"""
-		iter = self.font_store.get_iter(path)
-		font_name = self.font_store.get_value(iter, 1)
-		current = self.font_store.get_value(iter, 0)
-		
-		# Toggle state
-		self.font_shown[font_name] = not current
-		self.font_store.set_value(iter, 0, not current)
-		
-		# Add or remove just this font's preview
-		if not current:  # Was unchecked, now checked
-			self.add_font_preview(font_name)
-		else:  # Was checked, now unchecked
-			self.remove_font_preview(font_name)
+		font_name = self.font_store[path][1]
+		self.set_fonts_shown([font_name], not self.font_shown[font_name])
 	
 	def on_check_listed(self, widget):
 		"""Check all listed fonts"""
-		listed = self.get_listed_fonts()
-		for font in listed:
-			if not self.font_shown[font]:  # Only process if currently unchecked
-				self.font_shown[font] = True
-				self.add_font_preview(font)
-		
-		self.update_font_list()
+		self.set_fonts_shown(self.get_listed_fonts(), True)
 	
 	def on_uncheck_listed(self, widget):
 		"""Uncheck all listed fonts"""
-		listed = self.get_listed_fonts()
-		for font in listed:
-			if self.font_shown[font]:  # Only process if currently checked
-				self.font_shown[font] = False
-				self.remove_font_preview(font)
-		
-		self.update_font_list()
+		self.set_fonts_shown(self.get_listed_fonts(), False)
+	
+	def on_uncheck_unlisted(self, widget):
+		"""Uncheck all unlisted fonts"""
+		self.set_fonts_shown(set(self.all_fonts) - set(self.get_listed_fonts()), False)
+	
+	def on_uncheck_marked(self, widget):
+		"""Uncheck all marked fonts"""
+		self.set_fonts_shown(self.marked, False)
 	
 	def on_text_changed(self, widget):
 		"""Handle sample text changes with delay"""

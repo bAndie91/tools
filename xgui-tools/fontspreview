@@ -111,10 +111,12 @@ class FontViewer(object):
 		self.font_tree.get_selection().set_mode(gtk.SELECTION_MULTIPLE)
 		self.font_tree.connect("button-press-event", self.on_list_button_press)
 		self.font_tree.connect("popup-menu", self.on_list_popup_menu)
+		self.font_tree.connect("key-press-event", self.on_list_key_press)
 		
 		# Checkbox column
 		toggle_renderer = gtk.CellRendererToggle()
-		toggle_renderer.connect("toggled", self.on_font_toggled)
+		# inert: with an activatable cell in a row, the focus frame would enclose a single cell only
+		toggle_renderer.set_property("mode", gtk.CELL_RENDERER_MODE_INERT)
 		toggle_col = gtk.TreeViewColumn("Render", toggle_renderer, active=0)
 		self.font_tree.append_column(toggle_col)
 		self.render_column = toggle_col
@@ -563,6 +565,14 @@ class FontViewer(object):
 		self.popup_list_menu(0, gtk.get_current_event_time())
 		return True
 	
+	def on_list_key_press(self, tree, event):
+		"""Toggle the checkbox of the focused row on Space"""
+		path = tree.get_cursor()[0]
+		if event.keyval != gtk.keysyms.space or event.state & (gtk.gdk.CONTROL_MASK | gtk.gdk.SHIFT_MASK) or path is None:
+			return False
+		self.toggle_fonts_rendered([self.font_store[path][1]])
+		return True
+	
 	def invert_selection(self):
 		"""Select the unselected rows of the list and unselect the selected ones"""
 		selection = self.font_tree.get_selection()
@@ -602,11 +612,6 @@ class FontViewer(object):
 		hidden = [font_name for font_name in font_names if not self.font_rendered[font_name]]
 		self.set_fonts_rendered([font_name for font_name in font_names if self.font_rendered[font_name]], False)
 		self.set_fonts_rendered(hidden, True)
-	
-	def on_font_toggled(self, widget, path):
-		"""Handle checkbox toggle"""
-		font_name = self.font_store[path][1]
-		self.set_fonts_rendered([font_name], not self.font_rendered[font_name])
 	
 	def on_render_listed(self, widget):
 		"""Render all listed fonts"""

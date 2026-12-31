@@ -536,10 +536,13 @@ class FontViewer(object):
 	def popup_list_menu(self, button, time):
 		"""Context menu of the font list, acting on the selected rows"""
 		selected = self.get_selected_fonts()
+		rendered = sum(self.font_rendered[font_name] for font_name in selected)
+		hidden = len(selected) - rendered
 		self.popup_menu([
-			("Render selected", lambda: self.set_fonts_rendered(selected, True), bool(selected)),
-			("Hide selected", lambda: self.set_fonts_rendered(selected, False), bool(selected)),
-			("Toggle selected", lambda: self.toggle_fonts_rendered(selected), bool(selected)),
+			# Δ: number of checkboxes to change, Σ: number of selected fonts
+			("Render selected: Δ %d" % hidden, lambda: self.set_fonts_rendered(selected, True), bool(hidden)),
+			("Hide selected: Δ %d" % rendered, lambda: self.set_fonts_rendered(selected, False), bool(rendered)),
+			("Toggle selected: Σ %d" % len(selected), lambda: self.toggle_fonts_rendered(selected), bool(selected)),
 			None,
 			("Invert selection", self.invert_selection, True),
 		], button, time)

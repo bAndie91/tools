@@ -27,6 +27,7 @@ FontSizeDefault = 18
 FontSizeStep = 2
 FontSizeMin = 6
 FontSizeMax = 96
+ZoomSettleMs = 250  # zoom steps closer to each other than this get a single update
 
 
 class FontViewer(object):
@@ -41,6 +42,7 @@ class FontViewer(object):
 		self.filter_active = True
 		self.preview_render_queue = []
 		self.render_scheduler = None
+		self.zoom_timer = None
 		
 		# Get all available fonts
 		context = self.window.get_pango_context()
@@ -222,7 +224,9 @@ class FontViewer(object):
 	
 	def render_next_preview_cb(self):
 		"""Update the outdated preview nearest to the view, or else create the next queued one"""
-		outdated = [font_name for font_name in self.font_widgets if self.is_outdated(font_name)]
+		# while the zoom or the text is still changing, the update of the previews is called off
+		settling = self.zoom_timer is not None or self.update_timer is not None
+		outdated = [] if settling else [font_name for font_name in self.font_widgets if self.is_outdated(font_name)]
 		if outdated:
 			# chosen anew each time, to follow the scrolling
 			self.update_font_preview(min(outdated, key=self.render_priority))
@@ -346,7 +350,14 @@ class FontViewer(object):
 		size = max(FontSizeMin, min(FontSizeMax, self.font_size + direction * FontSizeStep))
 		if size != self.font_size:
 			self.font_size = size
-			self.schedule_rendering()
+			if self.zoom_timer is not None:
+				glib.source_remove(self.zoom_timer)
+			self.zoom_timer = glib.timeout_add(ZoomSettleMs, self.on_zoom_settled)
+	
+	def on_zoom_settled(self):
+		self.zoom_timer = None
+		self.schedule_rendering()
+		return False
 	
 	def on_key_press(self, widget, event):
 		"""Zoom on Ctrl+Plus/Minus"""

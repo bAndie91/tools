@@ -316,6 +316,8 @@ class FontViewer(object):
 		# Connect click events
 		eventbox.connect("button-press-event", self.on_preview_clicked, font_name)
 		eventbox.set_events(gtk.gdk.BUTTON_PRESS_MASK)
+		eventbox.connect_after("expose-event", self.on_preview_expose)
+		eventbox.connect("focus-out-event", self.on_preview_focus_out)
 		
 		# Apply the existing highlight and mark
 		self.update_preview_colors(eventbox, font_name)
@@ -468,6 +470,27 @@ class FontViewer(object):
 		self.font_tree.scroll_to_cell(path, use_align=True, row_align=0.5)
 		self.font_tree.grab_focus()
 	
+	def focus_in_preview(self, font_name):
+		"""Scroll the preview panel to the font and put the focus frame around its preview"""
+		eventbox = self.font_widgets[font_name][2]
+		adjustment = self.preview_scroll.get_vadjustment()
+		area = eventbox.allocation
+		centered = area.y - (adjustment.page_size - area.height) / 2
+		adjustment.value = max(0, min(centered, adjustment.upper - adjustment.page_size))
+		eventbox.set_flags(gtk.CAN_FOCUS)  # focusable only on demand, to stay out of the Tab order
+		eventbox.grab_focus()
+	
+	def on_preview_focus_out(self, eventbox, event):
+		eventbox.unset_flags(gtk.CAN_FOCUS)
+		return False
+	
+	def on_preview_expose(self, eventbox, event):
+		"""Draw the focus frame on the border of a focused preview"""
+		if eventbox.flags() & gtk.HAS_FOCUS:
+			area = eventbox.allocation
+			eventbox.style.paint_focus(eventbox.window, gtk.STATE_NORMAL, event.area, eventbox, "preview", 0, 0, area.width, area.height)
+		return False
+	
 	def update_preview_colors(self, eventbox, font_name):
 		"""Color the background and border according to the highlight and the mark"""
 		# Determine colors
@@ -533,12 +556,14 @@ class FontViewer(object):
 		menu.show_all()
 		menu.popup(None, None, None, button, time)
 	
-	def popup_list_menu(self, button, time):
-		"""Context menu of the font list, acting on the selected rows"""
+	def popup_list_menu(self, font_name, button, time):
+		"""Context menu of the font list, opened on a font's row (or none), acting on the selection too"""
 		selected = self.get_selected_fonts()
 		rendered = sum(self.font_rendered[font_name] for font_name in selected)
 		hidden = len(selected) - rendered
 		self.popup_menu([
+			("Focus on preview panel", lambda: self.focus_in_preview(font_name), font_name in self.font_widgets),
+			None,
 			# Δ: number of checkboxes to change, Σ: number of selected fonts
 			("Render selected: Δ %d" % hidden, lambda: self.set_fonts_rendered(selected, True), bool(hidden)),
 			("Hide selected: Δ %d" % rendered, lambda: self.set_fonts_rendered(selected, False), bool(rendered)),
@@ -562,12 +587,15 @@ class FontViewer(object):
 		if hit is not None and not tree.get_selection().path_is_selected(hit[0]):
 			tree.set_cursor(hit[0])  # selects only this row
 		tree.grab_focus()
-		self.popup_list_menu(event.button, event.time)
+		font_name = None if hit is None else self.font_store[hit[0]][1]
+		self.popup_list_menu(font_name, event.button, event.time)
 		return True
 	
 	def on_list_popup_menu(self, tree):
 		"""Open the menu from the keyboard (Menu key or Shift+F10)"""
-		self.popup_list_menu(0, gtk.get_current_event_time())
+		path = tree.get_cursor()[0]
+		font_name = None if path is None else self.font_store[path][1]
+		self.popup_list_menu(font_name, 0, gtk.get_current_event_time())
 		return True
 	
 	def on_list_key_press(self, tree, event):

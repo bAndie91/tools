@@ -606,7 +606,8 @@ class FontViewer(object):
 			("Toggle selected: Σ %d" % len(selected), lambda: self.toggle_fonts_rendered(selected), bool(selected)),
 			None,
 			("Invert selection", self.invert_selection, True),
-		], button, time)
+			None,
+		] + self.open_files_items(font_name), button, time)
 	
 	def on_list_button_press(self, tree, event):
 		"""Toggle a clicked checkbox, or open the menu on right click"""

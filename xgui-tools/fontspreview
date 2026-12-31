@@ -208,7 +208,10 @@ class FontViewer(object):
 	def render_sample(self, font_name, sample_label):
 		"""Show the current sample text at the current size in the given font"""
 		sample_label.set_text(self.sample_text)
-		sample_label.modify_font(pango.FontDescription("%s %d" % (font_name, self.font_size)))
+		# set the family apart: in a description string, words of its name may read as style options
+		font = pango.FontDescription(str(self.font_size))
+		font.set_family(font_name)
+		sample_label.modify_font(font)
 		sample_label.font_size = self.font_size
 	
 	def is_in_view(self, widget):

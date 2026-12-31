@@ -11,7 +11,7 @@ import pango
 
 # Terms used throughout:
 #  listed / unlisted  the font matches the filter or not: it is or is not in the font list
-#  shown / hidden     the font is checked or unchecked: it is or is not in the preview
+#  rendered / hidden  the font's "Render" box is ticked or not: it is or is not in the preview
 #  selected           the font's row is selected in the list
 #  highlighted        yellow background in the preview
 #  marked             red border in the preview
@@ -49,8 +49,8 @@ class FontViewer(object):
 			self.all_fonts.append(family.get_name())
 		self.all_fonts.sort()
 		
-		# Which fonts are shown, ie. checked
-		self.font_shown = {font: True for font in self.all_fonts}
+		# Which fonts are to be rendered
+		self.font_rendered = {font: True for font in self.all_fonts}
 		
 		# Timer for delayed preview update
 		self.update_timer = None
@@ -91,10 +91,10 @@ class FontViewer(object):
 		buttons.set_row_spacings(5)
 		buttons.set_col_spacings(5)
 		for row, column, label, tooltip, handler in (
-			(0, 0, "Check listed", "Check all listed fonts, showing them in the preview", self.on_check_listed),
-			(0, 1, "Uncheck listed", "Uncheck all listed fonts, hiding them from the preview", self.on_uncheck_listed),
-			(1, 0, "Uncheck unlisted", "Uncheck the fonts the filter leaves out of the list", self.on_uncheck_unlisted),
-			(1, 1, "Uncheck marked", "Uncheck the fonts marked with a red border in the preview", self.on_uncheck_marked),
+			(0, 0, "Render listed", "Render all listed fonts in the preview", self.on_render_listed),
+			(0, 1, "Hide listed", "Hide all listed fonts from the preview", self.on_hide_listed),
+			(1, 0, "Hide unlisted", "Hide the fonts the filter leaves out of the list", self.on_hide_unlisted),
+			(1, 1, "Hide marked", "Hide the fonts marked with a red border in the preview", self.on_hide_marked),
 		):
 			button = gtk.Button(label)
 			button.set_tooltip_text(tooltip)
@@ -115,7 +115,7 @@ class FontViewer(object):
 		# Checkbox column
 		toggle_renderer = gtk.CellRendererToggle()
 		toggle_renderer.connect("toggled", self.on_font_toggled)
-		toggle_col = gtk.TreeViewColumn("Shown", toggle_renderer, active=0)
+		toggle_col = gtk.TreeViewColumn("Render", toggle_renderer, active=0)
 		self.font_tree.append_column(toggle_col)
 		
 		# Font name column
@@ -185,7 +185,7 @@ class FontViewer(object):
 		selected = set(self.get_selected_fonts())
 		self.font_store.clear()
 		for font in self.get_listed_fonts():
-			row = self.font_store.append([self.font_shown[font], font])
+			row = self.font_store.append([self.font_rendered[font], font])
 			if font in selected:
 				self.font_tree.get_selection().select_iter(row)
 	
@@ -196,9 +196,9 @@ class FontViewer(object):
 	
 	def update_preview(self):
 		"""Initial setup of preview pane - only called once at startup"""
-		# Add previews of the initially shown fonts
+		# Add previews of the initially rendered fonts
 		for font_name in sorted(self.all_fonts):
-			if self.font_shown[font_name]:
+			if self.font_rendered[font_name]:
 				self.add_font_preview(font_name)
 		
 		self.preview_vbox.show_all()
@@ -392,7 +392,7 @@ class FontViewer(object):
 	
 	def popup_preview_menu(self, font_name, button, time):
 		"""Context menu of a font's preview"""
-		highlighted = self.get_shown_highlighted_fonts()
+		highlighted = self.get_rendered_highlighted_fonts()
 		self.popup_menu([
 			("Focus in list", lambda: self.focus_in_list(font_name), True),
 			("Select all highlighted", lambda: self.select_fonts(highlighted), bool(highlighted)),
@@ -402,9 +402,9 @@ class FontViewer(object):
 			("Copy all highlighted names", lambda: self.copy_to_clipboard("\n".join(highlighted)), bool(highlighted)),
 		], button, time)
 	
-	def get_shown_highlighted_fonts(self):
-		"""The highlighted fonts which are in the preview, in alphabetical order"""
-		return sorted(font_name for font_name in self.highlighted if self.font_shown[font_name])
+	def get_rendered_highlighted_fonts(self):
+		"""The highlighted fonts which are rendered, in alphabetical order"""
+		return sorted(font_name for font_name in self.highlighted if self.font_rendered[font_name])
 	
 	def select_fonts(self, font_names):
 		"""Select exactly the listed ones of the given fonts, without scrolling"""
@@ -531,9 +531,9 @@ class FontViewer(object):
 		"""Context menu of the font list, acting on the selected rows"""
 		selected = self.get_selected_fonts()
 		self.popup_menu([
-			("Check selected", lambda: self.set_fonts_shown(selected, True), bool(selected)),
-			("Uncheck selected", lambda: self.set_fonts_shown(selected, False), bool(selected)),
-			("Toggle selected", lambda: self.toggle_fonts_shown(selected), bool(selected)),
+			("Render selected", lambda: self.set_fonts_rendered(selected, True), bool(selected)),
+			("Hide selected", lambda: self.set_fonts_rendered(selected, False), bool(selected)),
+			("Toggle selected", lambda: self.toggle_fonts_rendered(selected), bool(selected)),
 			None,
 			("Invert selection", self.invert_selection, True),
 		], button, time)
@@ -575,45 +575,45 @@ class FontViewer(object):
 		self.filter_entry.set_tooltip_text(None if active else "Inactive filter, edit it to apply it again")
 		self.update_font_list()
 	
-	def set_fonts_shown(self, font_names, shown):
-		"""Check or uncheck the given fonts, adding or removing their previews"""
+	def set_fonts_rendered(self, font_names, rendered):
+		"""Render or hide the given fonts, adding or removing their previews"""
 		for font_name in font_names:
-			if self.font_shown[font_name] != shown:
-				self.font_shown[font_name] = shown
-				if shown:
+			if self.font_rendered[font_name] != rendered:
+				self.font_rendered[font_name] = rendered
+				if rendered:
 					self.add_font_preview(font_name)
 				else:
 					self.remove_font_preview(font_name)
 		
 		for row in self.font_store:
-			row[0] = self.font_shown[row[1]]
+			row[0] = self.font_rendered[row[1]]
 	
-	def toggle_fonts_shown(self, font_names):
-		"""Check the unchecked ones of the given fonts and uncheck the checked ones"""
-		unchecked = [font_name for font_name in font_names if not self.font_shown[font_name]]
-		self.set_fonts_shown([font_name for font_name in font_names if self.font_shown[font_name]], False)
-		self.set_fonts_shown(unchecked, True)
+	def toggle_fonts_rendered(self, font_names):
+		"""Render the hidden ones of the given fonts and hide the rendered ones"""
+		hidden = [font_name for font_name in font_names if not self.font_rendered[font_name]]
+		self.set_fonts_rendered([font_name for font_name in font_names if self.font_rendered[font_name]], False)
+		self.set_fonts_rendered(hidden, True)
 	
 	def on_font_toggled(self, widget, path):
 		"""Handle checkbox toggle"""
 		font_name = self.font_store[path][1]
-		self.set_fonts_shown([font_name], not self.font_shown[font_name])
+		self.set_fonts_rendered([font_name], not self.font_rendered[font_name])
 	
-	def on_check_listed(self, widget):
-		"""Check all listed fonts"""
-		self.set_fonts_shown(self.get_listed_fonts(), True)
+	def on_render_listed(self, widget):
+		"""Render all listed fonts"""
+		self.set_fonts_rendered(self.get_listed_fonts(), True)
 	
-	def on_uncheck_listed(self, widget):
-		"""Uncheck all listed fonts"""
-		self.set_fonts_shown(self.get_listed_fonts(), False)
+	def on_hide_listed(self, widget):
+		"""Hide all listed fonts"""
+		self.set_fonts_rendered(self.get_listed_fonts(), False)
 	
-	def on_uncheck_unlisted(self, widget):
-		"""Uncheck all unlisted fonts"""
-		self.set_fonts_shown(set(self.all_fonts) - set(self.get_listed_fonts()), False)
+	def on_hide_unlisted(self, widget):
+		"""Hide all unlisted fonts"""
+		self.set_fonts_rendered(set(self.all_fonts) - set(self.get_listed_fonts()), False)
 	
-	def on_uncheck_marked(self, widget):
-		"""Uncheck all marked fonts"""
-		self.set_fonts_shown(self.marked, False)
+	def on_hide_marked(self, widget):
+		"""Hide all marked fonts"""
+		self.set_fonts_rendered(self.marked, False)
 	
 	def on_text_changed(self, widget):
 		"""Handle sample text changes with delay"""

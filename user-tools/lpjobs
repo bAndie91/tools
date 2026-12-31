@@ -21,7 +21,7 @@ In order for lpjobs(1) to acquire a printed document's filename,
 need to set read permission on CUPS print job control files.
 This can be done in an event-based manner by a system-wide incrontab(5) entry like this:
 
- /var/spool/cups IN_CREATE,IN_MOVED_TO,recursive=false multicmd setfacl -m group:lp:r-x $@ ; setfacl -m group:lp:r-- $@/$#
+ /var/spool/cups IN_CREATE,IN_MOVED_TO,recursive=false multicmd setfacl -m group:lp:r-x --mask $@ ; setfacl -m group:lp:r-- $@/$#
 
 =head1 LIMITATIONS
 

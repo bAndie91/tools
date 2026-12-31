@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Typeface Preview
+Comment=Preview installed Typefaces (Fonts)
+Exec=fontspreview
+Icon=gtk-select-font
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupNotify=true

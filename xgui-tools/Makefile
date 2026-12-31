@@ -1,6 +1,6 @@
 
 TOOLS = gexifcomment gtail xgcal xstopper perspect xcred gmenu \
-  image-rotate video-rotate
+  image-rotate video-rotate fontspreview
 
 include ../user-tools/Makefile
 
@@ -33,3 +33,15 @@ $(THUNAR_UCA_CONFIG_FILE): $(THUNAR_CUSTOM_ACTION_FILES)
 $(THUNAR_CUSTOM_ACTION_FILES):
 	xmlinsert $(THUNAR_UCA_CONFIG_FILE) /actions unique-id < $@
 
+
+APPLICATIONS_SOURCE_PREFIX = applications
+APPLICATIONS_SOURCES = $(shell git ls-files $(APPLICATIONS_SOURCE_PREFIX))
+APPLICATIONS_TARGET_PREFIX = /usr/share/applications
+APPLICATIONS_TARGETS = $(addprefix $(APPLICATIONS_TARGET_PREFIX)/,$(APPLICATIONS_SOURCES:$(APPLICATIONS_SOURCE_PREFIX)/%=%))
+
+$(TOOLS_TARGET_DIR)/fontspreview: $(APPLICATIONS_TARGET_PREFIX)/fontspreview.desktop
+$(TOOLS_TARGET_DIR)/xstopper: $(APPLICATIONS_TARGET_PREFIX)/xstopper.desktop
+
+$(APPLICATIONS_TARGETS): $(APPLICATIONS_TARGET_PREFIX)/%: $(APPLICATIONS_SOURCE_PREFIX)/%
+	$(INSTALL_WRAPPER) install -m 0644 $< $@
+	$(INSTALL_WRAPPER) update-desktop-database

@@ -3,6 +3,7 @@
 
 import subprocess
 import collections
+import re
 import pygtk
 pygtk.require('2.0')
 import gtk
@@ -22,6 +23,9 @@ White = gtk.gdk.color_parse("white")
 Yellow = gtk.gdk.color_parse("#FFFF99")  # Sticker yellow
 Red = gtk.gdk.color_parse("#FF0000")
 InactiveGray = gtk.gdk.color_parse("#D0D0D0")
+Black = gtk.gdk.color_parse("black")
+# words in labels looking like the previews they refer to: (frame, background)
+WordColors = {"highlighted": (Yellow, Yellow), "marked": (Red, White)}
 
 # Preview font size limits (points)
 FontSizeDefault = 18
@@ -29,6 +33,35 @@ FontSizeStep = 2
 FontSizeMin = 6
 FontSizeMax = 96
 ZoomSettleMs = 250  # zoom steps closer to each other than this get a single update
+
+
+def paint_word_box(label, event, frame, background):
+	"""Paint a background and a frame for a label, under its text"""
+	area = label.allocation
+	context = label.window.cairo_create()
+	context.rectangle(area.x + 1, area.y + 1, area.width - 2, area.height - 2)
+	context.set_source_color(background)
+	context.fill_preserve()
+	context.set_source_color(frame)
+	context.set_line_width(2)
+	context.stroke()
+	return False
+
+
+def make_label(text):
+	"""Label content with the words "highlighted" and "marked" looking like what they stand for"""
+	box = gtk.HBox(False, 0)
+	for part in re.split("(highlighted|marked)", text):
+		if part:
+			label = gtk.Label(part)
+			if part in WordColors:
+				label.set_padding(3, 2)
+				label.connect("expose-event", paint_word_box, *WordColors[part])
+				# stay readable on the light background when the menu item or button is hovered
+				for state in (gtk.STATE_NORMAL, gtk.STATE_PRELIGHT, gtk.STATE_ACTIVE, gtk.STATE_SELECTED):
+					label.modify_fg(state, Black)
+			box.pack_start(label, False, False, 0)
+	return box
 
 
 class FontViewer(object):
@@ -102,7 +135,10 @@ class FontViewer(object):
 			(1, 0, "Hide unlisted", "Hide the fonts the filter leaves out of the list", self.on_hide_unlisted),
 			(1, 1, "Hide marked", "Hide the fonts marked with a red border in the preview", self.on_hide_marked),
 		):
-			button = gtk.Button(label)
+			button = gtk.Button()
+			centered = gtk.Alignment(0.5, 0.5, 0, 0)
+			centered.add(make_label(label))
+			button.add(centered)
 			button.set_tooltip_text(tooltip)
 			button.connect("clicked", handler)
 			buttons.attach(button, column, column + 1, row, row + 1)
@@ -585,7 +621,8 @@ class FontViewer(object):
 				menu.append(gtk.SeparatorMenuItem())
 				continue
 			label, action, enabled = item
-			menu_item = gtk.MenuItem(label)
+			menu_item = gtk.MenuItem()
+			menu_item.add(make_label(label))
 			menu_item.set_sensitive(enabled)
 			menu_item.connect("activate", lambda widget, action: action(), action)
 			menu.append(menu_item)

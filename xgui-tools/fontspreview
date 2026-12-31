@@ -494,7 +494,7 @@ class FontViewer(object):
 			("Focus in list", lambda: self.focus_in_list(font_name), True),
 			("Select all highlighted (%d)" % len(highlighted), lambda: self.select_fonts(highlighted), bool(highlighted)),
 			None,
-		] + self.open_files_items(font_name) + [
+		] + self.open_files_items(font_name, "highlighted", highlighted) + [
 			None,
 			("Copy font name", lambda: self.copy_to_clipboard(font_name), True),
 			("Copy all highlighted names", lambda: self.copy_to_clipboard("\n".join(highlighted)), bool(highlighted)),
@@ -535,19 +535,19 @@ class FontViewer(object):
 			paths.update((path, None) for path in sorted(family_files.get(font_name, [])))
 		return list(paths)
 	
-	def open_files_items(self, font_name):
-		"""The menu items opening font files, font_name being the one the menu is opened on (or None)"""
+	def open_files_items(self, font_name, group_name, group):
+		"""The menu items opening the files of font_name (or of no font, if None) and of a group of fonts"""
 		try:
 			this_files = self.get_font_files([font_name] if font_name else [])
-			highlighted_files = self.get_font_files(self.get_rendered_highlighted_fonts())
+			group_files = self.get_font_files(group)
 		except (OSError, subprocess.CalledProcessError) as error:
 			message = "Cannot list the font files: %s" % error
 			return [("Open font files", lambda: self.show_error(message), True)]
 		return [
 			("Open this font's %s (%d)" % ("file" if len(this_files) == 1 else "files", len(this_files)),
 				lambda: self.open_files(this_files), bool(this_files)),
-			("Open highlighted fonts' files (%d)" % len(highlighted_files),
-				lambda: self.open_files(highlighted_files), bool(highlighted_files)),
+			("Open %s fonts' files (%d)" % (group_name, len(group_files)),
+				lambda: self.open_files(group_files), bool(group_files)),
 		]
 	
 	def open_files(self, paths):
@@ -683,7 +683,7 @@ class FontViewer(object):
 			None,
 			("Invert selection", self.invert_selection, True),
 			None,
-		] + self.open_files_items(font_name), button, time)
+		] + self.open_files_items(font_name, "selected", selected), button, time)
 	
 	def on_list_button_press(self, tree, event):
 		"""Toggle a clicked checkbox, or open the menu on right click"""

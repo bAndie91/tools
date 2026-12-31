@@ -459,7 +459,7 @@ class FontViewer(object):
 		highlighted = self.get_rendered_highlighted_fonts()
 		self.popup_menu([
 			("Focus in list", lambda: self.focus_in_list(font_name), True),
-			("Select all highlighted", lambda: self.select_fonts(highlighted), bool(highlighted)),
+			("Select all highlighted (%d)" % len(highlighted), lambda: self.select_fonts(highlighted), bool(highlighted)),
 			None,
 		] + self.open_files_items(font_name) + [
 			None,
